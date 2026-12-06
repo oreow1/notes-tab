@@ -379,16 +379,14 @@ function showHelp() {
     ['Practice', [['L', 'Loop on/off. With bars selected: loop those bars'], ['C', 'Count-in on/off (also before every loop repeat)'], ['M', 'Metronome on/off (also over a recording)']]],
     ['Bars & notes', [['N', 'Note on the selected bar'], ['Esc', 'Clear the selection']]],
     ['Fingering', [['G', 'Fingering: click a note, type a finger; each digit saves and jumps to the next note'], ['+', 'Right after a digit: also show the string and fret (1 ‑A4). Other text: type it, then Enter']]],
-    ['View & files', [['T', 'Staff: tab → both → notation'], ['J', 'Jianpu: off → added line → jianpu only'],['B', 'Play cursor: note → whole bar → off'], ['F', 'Follow cursor on/off'], ['Ctrl+P', 'Print or save as PDF'], ['Ctrl+O', 'Open a file'], ['?', 'This help']]],
+    ['View & files', [['T', 'Staff: tab → both → notation'], ['J', 'Jianpu: off → added line → jianpu only'],['B', 'Play cursor: note → whole bar → off'], ['F', 'Follow cursor on/off'], ['Ctrl+P', 'Print or save as PDF'], ['Ctrl+O', 'Open a file'], ['?', 'Guide and shortcuts']]],
   ];
   const group = ([title, rows]) => h('div', {}, h('h4', {}, title),
     h('div', { class: 'keys' }, rows.flatMap(([k, d]) => [h('span', {}, h('kbd', {}, k)), h('span', {}, d)])));
-  Modal.open([
-    h('h3', {}, 'Keyboard shortcuts'),
+  openHelp([
     h('div', { class: 'help-cols' }, h('div', {}, groups.slice(0, 3).map(group)), h('div', {}, groups.slice(3).map(group))),
     h('p', { class: 'small muted', style: 'margin-top:12px' }, 'Mouse: click a bar to select it, drag across bars to select several. Click a section label to loop it. While Loop is on, dragging across bars loops those bars instead. Click a bar note under the sheet to edit it. In the Notation and Both views, hover over a note to see its string and fret.'),
-    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => Modal.close() }, 'Close')),
-  ], 'help');
+  ]);
 }
 
 /* ------------------------------------------------------------------ */

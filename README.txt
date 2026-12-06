@@ -10,7 +10,7 @@ OPEN A SONG
   highlights, loop, mixer, speed and recording sync. Try samples\Test Groove (sample).gp first.
 
 PRACTICE
-  Press ? in the player for all shortcuts. The main ones:
+  Press ? in the player for a step-by-step guide and all shortcuts. The main ones:
   Space ........ play / pause          Home ..... back to start
   [  ] ......... speed -5% / +5%       L ........ loop (selected bars, or whole song)
   C ............ count-in on/off       M ........ metronome on/off

@@ -1,0 +1,173 @@
+/* notes-tab: the ? window (Guide + Keyboard shortcuts).
+   Plain script (no build step); shares the page's globals with the other files, see core.js.
+   The guide is one scrolling page; the topic list beside it jumps to a topic and marks the one in view. */
+'use strict';
+
+const GUIDE = [
+  ['start', 'Open a song', `
+    <ol>
+      <li>Drag a Guitar Pro file (<code>.gp</code> <code>.gp5</code> <code>.gpx</code> …), a MusicXML file or a PDF score onto the window, or press <b>Open file</b> (<kbd>Ctrl+O</kbd>).</li>
+      <li>Every song you open is kept in the <b>☰ Library</b> (top left) with its notes, sections, highlights, loop, mixer, speed and recording. Click a song there to open it again.</li>
+      <li>A song with several instruments: pick the part to show from the track list in the top bar.</li>
+    </ol>
+    <p class="g-tip">New here? Open <code>samples\\Test Groove (sample).gp</code> to try things out.</p>`],
+
+  ['play', 'Play and change the speed', `
+    <ol>
+      <li>Press <b>▶</b> or <kbd>Space</kbd> to play and pause. <b>⏮</b> or <kbd>Home</kbd> goes back to the start.</li>
+      <li>Click a bar to start playing from there.</li>
+      <li><b>Speed</b> (bottom bar) slows it down or speeds it up; <kbd>[</kbd> and <kbd>]</kbd> change it by 5%.</li>
+      <li><b>Mixer</b> (top bar): mute, solo or turn down each instrument, or play only the part you're learning.</li>
+    </ol>`],
+
+  ['loop', 'Loop a hard part', `
+    <ol>
+      <li>Drag across the bars you want (or click one bar). A toolbar appears just above them.</li>
+      <li>Press <b>⟲ Loop</b> there, or <kbd>L</kbd>. With nothing selected, Loop repeats the whole song.</li>
+      <li>Turn on <b>Count-in</b> (<kbd>C</kbd>) for one bar of clicks before playing and before every repeat, and <b>Metronome</b> (<kbd>M</kbd>) for a click on every beat.</li>
+      <li>Start slow with <b>Speed</b>, then raise it as it gets easier.</li>
+    </ol>
+    <p class="g-tip">While Loop is on, dragging across bars loops those bars instead. The loop is saved with the song.</p>`],
+
+  ['mark', 'Notes, highlights and sections', `
+    <ol>
+      <li>Select one or more bars, then use the toolbar above them:
+        <ul>
+          <li><b>✎ Note</b> (<kbd>N</kbd>): a note that shows under the bar in handwriting. Click it later to edit it.</li>
+          <li><b>⧉ Section</b>: name the bars (e.g. “Verse 1”). Click the section's label later to loop it.</li>
+          <li>A <b>colour</b>: highlight the bars, e.g. red for “Hard”.</li>
+        </ul></li>
+      <li>The <b>Panel</b> on the right lists your sections and notes; click one to jump there.</li>
+      <li>Rename the highlight colours in the panel (e.g. “Hard”, “Got it”).</li>
+    </ol>
+    <p class="g-tip"><kbd>Esc</kbd> clears the selection.</p>`],
+
+  ['view', 'Change what you see', `
+    <p>Everything here is in <b>View ▾</b> (top bar).</p>
+    <ul>
+      <li><b>Staff (this song)</b>: Tab, Both or Notation (<kbd>T</kbd>). Each song remembers its own; <b>Default for new songs</b> sets the rest. A part with no tab (e.g. an erhu or violin score) always shows as notation.</li>
+      <li><b>Play cursor</b> (<kbd>B</kbd>): a line on the note being played, a tint on the whole bar, or nothing.</li>
+      <li><b>Follow cursor</b> (<kbd>F</kbd>): scroll the sheet along with playback.</li>
+      <li><b>Labels &amp; bar notes</b>: show or hide your fingering labels and notes.</li>
+      <li><b>Zoom</b>, <b>Space between lines</b> and <b>Theme</b> (dark or light).</li>
+    </ul>
+    <p class="g-tip">In the Notation and Both views, hover over a note to see its string and fret.</p>`],
+
+  ['jianpu', 'Jianpu 简谱', `
+    <ol>
+      <li>Open <b>View ▾</b> and pick <b>Jianpu 简谱 (this song)</b>, or press <kbd>J</kbd>.</li>
+      <li><b>Add</b> puts a numbered-notation line (with octave dots, underlines and dashes) under the staff. <b>Only</b> shows just the jianpu. <b>Off</b> hides it.</li>
+    </ol>
+    <p class="g-tip">Bow marks and slurs are drawn on the staff, so they don't show in <b>Only</b>. Each song remembers its own choice; a labels file with <code>"jianpu": "add"</code> turns it on for that song.</p>`],
+
+  ['finger', 'Fingering labels', `
+    <ol>
+      <li>Press <b>Fingering</b> (top bar) or <kbd>G</kbd>, then click a note.</li>
+      <li>Type a finger. Each digit saves at once and jumps to the next note, so typing <kbd>1</kbd> <kbd>2</kbd> <kbd>4</kbd> <kbd>1</kbd> labels four notes.</li>
+      <li>Press <kbd>+</kbd> right after a digit to also show the string and fret, e.g. “1 ‑A4” (<kbd>+</kbd> again hides it).</li>
+      <li>Other text (e.g. T for thumb): type it, then <kbd>Enter</kbd>. <kbd>Shift+Enter</kbd> goes back a note.</li>
+      <li>Click an existing label to change it; leave it empty to remove it. <kbd>Esc</kbd> when you're done.</li>
+    </ol>
+    <p class="g-tip">When you finish a bar, other bars with exactly the same notes are offered: press <b>Copy labels</b> to label them too.</p>`],
+
+  ['rec', 'Play along with your recording', `
+    <ol>
+      <li>Press <b>+ Recording</b> (bottom right) and pick an MP3, M4A or WAV of the song.</li>
+      <li>Line it up with the sheet. Quickest: click where bar 1 starts on the waveform, press <b>Bar 1 starts here</b> (<kbd>B</kbd>), then <b>Auto-sync</b>. The app finds every bar by itself (best on recordings with a steady beat).</li>
+      <li>Or press Play and tap <kbd>T</kbd> on the first beat of every bar. Rewind and tap again to redo from there; drag the blue markers to fine-tune.</li>
+      <li>Switch between <b>Synth</b> and your recording at the bottom. <b>Sync…</b> reopens this window later.</li>
+    </ol>
+    <p class="g-tip">A song can have several recordings (the original, a backing track, a live version): add them with <b>+ Another recording…</b> and click the recording's name at the bottom to switch. Speed, Loop, Count-in and Metronome all work with the recording too.</p>`],
+
+  ['pdf', 'PDF scores', `
+    <ol>
+      <li>Open or drop a <code>.pdf</code> (e.g. an erhu jianpu score). It's kept in the Library like a tab.</li>
+      <li>Drag a box on the page to highlight it in a colour, pin a <b>Note</b> or name a <b>Section</b>. Click a highlight to recolour it, or press <kbd>Delete</kbd> to remove it.</li>
+      <li><b>+ Recording</b> adds an MP3; its waveform appears at the bottom. Click it to jump, drag on it to loop that part. Speed slows it without changing the pitch.</li>
+      <li><b>Follow…</b> sets up follow-along: press Play and tap <kbd>T</kbd> as each line starts (<b>Line by line</b>) or as each page starts (<b>Page turns</b>). Then the current line is highlighted, the page scrolls by itself, and clicking a line jumps there.</li>
+      <li>No recording? <b>Click</b> practises with metronome clicks only; the tempo button (e.g. ♩=72) sets the tempo and beats per bar.</li>
+    </ol>
+    <p class="g-tip"><kbd>←</kbd> and <kbd>→</kbd> go back or forward 5 seconds. Click the title at the top to rename the score.</p>`],
+
+  ['print', 'Print or save as PDF', `
+    <ol>
+      <li>Open <b>View ▾ → Print…</b>, or press <kbd>Ctrl+P</kbd>.</li>
+      <li>Choose whether to include your fingering labels and bar notes, and the highlight colours and sections.</li>
+      <li>For a PDF file, pick <b>Save as PDF</b> as the printer.</li>
+    </ol>`],
+
+  ['sounds', 'Better instrument sounds', `
+    <ol>
+      <li>Open <b>View ▾ → Load soundfont…</b></li>
+      <li>Pick <code>sounds\\GeneralUser-GS.sf2</code> from the app's folder (or any other <code>.sf2</code> / <code>.sf3</code>).</li>
+    </ol>
+    <p class="g-tip">You only do this once per browser; it's remembered. <b>Use built-in</b> switches back. GeneralUser plays a little quieter, so turn the volume up a bit.</p>`],
+
+  ['data', 'Your data and backups', `
+    <ul>
+      <li>Songs, notes and recordings are saved inside this browser, on this computer only. Chrome and Edge each keep their own.</li>
+      <li>Clearing the browser's site data deletes them, so use <b>☰ Library → Export backup</b> now and then. Tick “Include recordings” to save those too.</li>
+      <li><b>Import</b> puts a backup back, or moves your library to another computer or browser. If a song was changed more recently than its copy in the backup, your current copy is kept.</li>
+    </ul>`],
+];
+
+/* Opens the ? window. shortcuts: the nodes for the Keyboard shortcuts tab. startTopic: a GUIDE id to scroll to. */
+function openHelp(shortcuts, startTopic = null) {
+  const body = h('div', { class: 'guide-body' });
+  const nav = h('nav', { class: 'guide-nav' });
+  const secs = GUIDE.map(([id, title, html], i) => {
+    const sec = h('section', { 'data-id': id }, h('h4', {}, `${i + 1} · ${title}`));
+    sec.insertAdjacentHTML('beforeend', html);
+    body.append(sec);
+    nav.append(h('button', { 'data-id': id, onclick: () => goTo(id, true) }, title));
+    return sec;
+  });
+  // a section's distance from the top of the guide's content; layout offsets don't change while it scrolls
+  const topOf = sec => sec.offsetTop - secs[0].offsetTop;
+  const goTo = (id, smooth) => {
+    const sec = secs.find(s => s.dataset.id === id); if (!sec) return;
+    body.scrollTo({ top: topOf(sec), behavior: smooth ? 'smooth' : 'auto' });
+    mark(id);
+  };
+  const mark = id => {
+    for (const b of nav.children) b.classList.toggle('on', b.dataset.id === id);
+    // keep the marked topic visible in the list (scrollIntoView here would stop the guide's smooth scroll)
+    const b = nav.querySelector('.on'); if (!b) return;
+    // (a column beside the guide; a row above it in a narrow window)
+    const top = b.offsetTop - nav.firstChild.offsetTop, bottom = top + b.offsetHeight;
+    if (top < nav.scrollTop) nav.scrollTop = top;
+    else if (bottom > nav.scrollTop + nav.clientHeight) nav.scrollTop = bottom - nav.clientHeight;
+    const left = b.offsetLeft - nav.firstChild.offsetLeft, right = left + b.offsetWidth;
+    if (left < nav.scrollLeft) nav.scrollLeft = left;
+    else if (right > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = right - nav.clientWidth;
+  };
+  // mark the topic at the top of the guide while scrolling (the last one once the page is at the bottom)
+  body.addEventListener('scroll', () => {
+    const atEnd = body.scrollTop + body.clientHeight >= body.scrollHeight - 4;
+    let cur = secs[0];
+    for (const s of secs) if (topOf(s) - 24 <= body.scrollTop) cur = s;
+    mark(atEnd ? secs[secs.length - 1].dataset.id : cur.dataset.id);
+  }, { passive: true });
+
+  const panes = {
+    guide: h('div', { class: 'help-pane guide' }, nav, body),
+    keys: h('div', { class: 'help-pane keys-pane' }, shortcuts),
+  };
+  const tabs = h('div', { class: 'help-tabs', role: 'tablist' },
+    h('button', { 'data-tab': 'guide', role: 'tab' }, 'Guide'),
+    h('button', { 'data-tab': 'keys', role: 'tab' }, 'Keyboard shortcuts'));
+  const show = t => {
+    for (const b of tabs.children) { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
+    for (const [k, p] of Object.entries(panes)) p.hidden = k !== t;
+    Prefs.set('helpTab', t);
+  };
+  tabs.onclick = e => { const t = e.target.closest('button')?.dataset.tab; if (t) show(t); };
+
+  Modal.open([
+    h('h3', {}, 'Help'), tabs, panes.guide, panes.keys,
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => Modal.close() }, 'Close')),
+  ], 'help guide-modal');
+  // the guide the first time; after that, whichever tab was used last
+  show(Prefs.get('helpTab', 'guide') === 'keys' ? 'keys' : 'guide');
+  if (startTopic) requestAnimationFrame(() => goTo(startTopic, false)); else mark(GUIDE[0][0]);
+}

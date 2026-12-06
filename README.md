@@ -15,7 +15,7 @@ A practice player for tabs and scores that runs in your browser. No install, no 
 
 Then drag a Guitar Pro file (`.gp`, `.gp5`, `.gpx` …), a MusicXML file or a PDF onto the window. Try `samples/Test Groove (sample).gp` first.
 
-All the keyboard shortcuts and features are in [README.txt](README.txt), or press `?` in the app.
+A step-by-step guide and all the keyboard shortcuts are in the app (press `?`), and also in [README.txt](README.txt).
 
 ## Your data
 

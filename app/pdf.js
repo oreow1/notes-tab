@@ -1030,14 +1030,13 @@ const Pdf = (() => {
       ['M', 'Metronome tempo and beats'], ['N', 'Note on the selected area'],
       ['Delete', 'Remove the selected highlight'], ['Esc', 'Clear the selection'],
       ['F', 'Follow the recording on/off'], ['T', 'Tap a line or page (while setting up Follow)'],
-      ['Ctrl+O', 'Open a file'], ['?', 'This help'],
+      ['Ctrl+O', 'Open a file'], ['?', 'Guide and shortcuts'],
     ];
-    Modal.open([
-      h('h3', {}, 'Keyboard shortcuts (PDF scores)'),
+    openHelp([
+      h('h4', { class: 'vhead first' }, 'PDF scores'),
       h('div', { class: 'keys' }, rows.flatMap(([k, d]) => [h('span', {}, h('kbd', {}, k)), h('span', {}, d)])),
       h('p', { class: 'small muted', style: 'margin-top:12px' }, 'Mouse: drag a box on the page to highlight it, pin a note or name a section. Click a highlight to recolour or remove it. On the waveform at the bottom, click to jump and drag to loop. After “Follow…” is set up, click a line on the page to jump there.'),
-      h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => Modal.close() }, 'Close')),
-    ]);
+    ], 'pdf');
   }
   async function rename() {
     const r = rec(); if (!on() || !r) return;

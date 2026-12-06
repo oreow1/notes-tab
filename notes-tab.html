@@ -21,7 +21,7 @@
     <button class="btn tab-ui" id="btnMixer" disabled title="Mute, solo and volume for each instrument">Mixer</button>
     <button class="btn toggle tab-ui" id="btnFinger" disabled title="Fingering: click a note and type a finger (G)">Fingering</button>
     <div class="pop-anchor">
-      <button class="btn" id="btnView" title="Tab-only view, zoom, light/dark, follow cursor, instrument sounds">View ▾</button>
+      <button class="btn" id="btnView" title="Staff, jianpu, play cursor, zoom, light/dark, print, instrument sounds">View ▾</button>
       <div class="popover view-pop" id="viewPop" hidden>
         <h4 class="vhead first">Sheet</h4>
         <div class="vrow tab-ui"><span>Staff (this song)</span><div class="seg" id="staffSeg" title="Tab, notation, or both for this song (T switches)"><button data-staff="tab">Tab</button><button data-staff="both">Both</button><button data-staff="score">Notation</button></div></div>
@@ -43,7 +43,7 @@
       </div>
     </div>
     <button class="btn" id="btnPanel" title="Show or hide the sections and notes panel">Panel</button>
-    <button class="btn icon" id="btnHelp" title="Keyboard shortcuts (?)">?</button>
+    <button class="btn icon" id="btnHelp" title="Guide and keyboard shortcuts (?)">?</button>
     <button class="btn primary" id="btnOpen" title="Open a Guitar Pro, MusicXML or PDF file">Open file</button>
     <input type="file" id="sfInput" hidden accept=".sf2,.sf3">
     <input type="file" id="fileInput" hidden accept=".gp,.gp3,.gp4,.gp5,.gpx,.gp7,.gp8,.xml,.musicxml,.mxl,.capx,.tex,.alphatex,.pdf,application/pdf">
@@ -173,6 +173,7 @@
 <script src="app/library.js"></script>
 <script src="app/print.js"></script>
 <script src="app/pdf.js"></script>
+<script src="app/guide.js"></script>
 <script src="app/boot.js"></script>
 </body>
 </html>
