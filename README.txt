@@ -44,10 +44,14 @@ FINGERING LABELS
   Press G (or "Fingering" in the top bar) and click a note.
   Type a finger: each digit saves at once and jumps to the next note, so 1 2 4 1 labels four notes.
   Press + right after a digit to also show the string and fret from the tab: "1 -A4" (+ again hides it).
+  On piano, erhu and other parts without strings, + shows the note name instead: "1 C5".
   Other text (e.g. T for thumb): type it, then Enter (Shift+Enter: previous note).
   Leave it empty to remove a label. Click an existing label to change it. Esc when done.
   When you finish a bar, bars with exactly the same notes are offered: "Same notes in bars 40, 63"
   -> Copy labels (or ignore it). Labels are kept per song and track.
+  PIANO: labels go under the staff the note is on (right hand under the top staff, left hand under the
+  bottom one). On a chord each digit moves up to the next note, low to high: 1 3 5 labels C-E-G.
+  A chord's labels stack, with the top note's label on top.
 
 YOUR OWN RECORDING
   "+ Recording" (bottom right) -> pick an MP3 / M4A / WAV of the song.

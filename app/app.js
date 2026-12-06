@@ -674,7 +674,7 @@ function drawOverlay() {
       }
       const n = notesByBar.get(i);
       if (n && showLabels) {
-        const bn = h('div', { class: 'bar-note', style: `left:${r.x + 3}px;top:${below + (fingRow ? 26 : 5) * lsc}px;max-width:${Math.max(60, r.w - 6)}px;-webkit-line-clamp:${NOTE_LINES}`, title: 'Click to edit' }, n.text);
+        const bn = h('div', { class: 'bar-note', style: `left:${r.x + 3}px;top:${below + (fingRow ? 26 + LABEL_ROW * Math.max(0, labelStack(lastStaff()) - 1) : 5) * lsc}px;max-width:${Math.max(60, r.w - 6)}px;-webkit-line-clamp:${NOTE_LINES}`, title: 'Click to edit' }, n.text);
         stopAt(bn); bn.addEventListener('click', () => addOrEditNote(i));
         ov.append(bn);
       } else if (n) {
@@ -688,18 +688,21 @@ function drawOverlay() {
       }
     }
   });
-  if (showLabels) for (const f of rec.fingers) {
-    if (f.track !== S.trackIdx || (S.fedit && sameNote(f, S.fedit))) continue;
-    const p = fingerPos(f, sysBottom); if (!p) continue;
+  // labels go under the staff their note is on; a chord's labels stack (the open box takes its own place in the stack)
+  const bottoms = labelBottoms(bl);
+  const shown = showLabels ? rec.fingers.filter(f => f.track === S.trackIdx && !(S.fedit && sameNote(f, S.fedit))) : [];
+  const rows = labelRowsOf(S.fedit ? [...shown, S.fedit] : shown);
+  for (const f of shown) {
+    const p = fingerPos(f, bottoms, rows.get(f)); if (!p) continue;
     const el = h('div', { class: 'fing', style: `left:${p.x}px;top:${p.y}px` }, ...fingerContent(f.text, p.note));
     el.addEventListener('mousedown', e => { if (!S.fmode) return; e.preventDefault(); e.stopPropagation(); openFingerEdit(f); });
     ov.append(el);
   }
   if (S.fedit) {
-    const p = fingerPos(S.fedit, sysBottom);
+    const p = fingerPos(S.fedit, bottoms, rows.get(S.fedit));
     if (p) {
       const existing = rec.fingers.find(f => sameNote(f, S.fedit));
-      const inp = h('input', { type: 'text', class: 'fing-edit', style: `left:${p.x}px;top:${p.y - 2}px`, value: existing?.text || '', placeholder: '1', title: 'A digit saves and goes to the next note · + then adds the string and fret to it · other text: type it and press Enter · Esc: stop · empty removes the label' });
+      const inp = h('input', { type: 'text', class: 'fing-edit', style: `left:${p.x}px;top:${p.y - 2}px`, value: existing?.text || '', placeholder: '1', title: 'A digit saves and goes to the next note · + then adds the string and fret (or the note name) to it · other text: type it and press Enter · Esc: stop · empty removes the label' });
       stopAt(inp);
       inp.addEventListener('keydown', e => {
         // one key per note: a digit typed into an empty (or fully selected) box saves at once and moves on
@@ -761,7 +764,7 @@ function noteHover(e) {
   if (S.kind !== 'tab' || !S.score || staffMode() === 'tab' || S.fedit || e.buttons) { Tip.hide(); return; }
   const bl = S.api.boundsLookup; if (!bl) return;
   const r = $('#at').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-  const beat = bl.getBeatAtPos(x, y);
+  const beat = beatAtPos(bl, x, y);
   const note = beat?.notes.length ? bl.getNoteAtPos(beat, x, y) : null;
   if (!note || note.isPercussion || !(note.string > 0)) { Tip.hide(); return; }
   Tip.show(`${stringName(note)} string, fret ${note.fret}`, e.clientX, e.clientY);

@@ -79,7 +79,8 @@ async function importLabels(data) {
   const track = data.track ?? 0;
   let added = 0, keptF = 0, addedN = 0, keptN = 0;
   for (const f of data.fingers || []) {
-    const k = { track, bar: f.bar, voice: f.voice ?? 0, beat: f.beat, string: f.string };
+    const k = { track, staff: f.staff ?? 0, bar: f.bar, voice: f.voice ?? 0, beat: f.beat, string: f.string ?? null };
+    if (f.pitch != null) k.pitch = f.pitch;
     if (rec.fingers.some(x => sameNote(x, k))) { keptF++; continue; }
     rec.fingers.push({ id: uid(), ...k, text: String(f.text) }); added++;
   }

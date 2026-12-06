@@ -64,10 +64,11 @@ const GUIDE = [
     <ol>
       <li>Press <b>Fingering</b> (top bar) or <kbd>G</kbd>, then click a note.</li>
       <li>Type a finger. Each digit saves at once and jumps to the next note, so typing <kbd>1</kbd> <kbd>2</kbd> <kbd>4</kbd> <kbd>1</kbd> labels four notes.</li>
-      <li>Press <kbd>+</kbd> right after a digit to also show the string and fret, e.g. “1 ‑A4” (<kbd>+</kbd> again hides it).</li>
+      <li>Press <kbd>+</kbd> right after a digit to also show the string and fret, e.g. “1 ‑A4”, or on piano and erhu the note name, e.g. “1 C5” (<kbd>+</kbd> again hides it).</li>
       <li>Other text (e.g. T for thumb): type it, then <kbd>Enter</kbd>. <kbd>Shift+Enter</kbd> goes back a note.</li>
       <li>Click an existing label to change it; leave it empty to remove it. <kbd>Esc</kbd> when you're done.</li>
     </ol>
+    <p class="g-tip">Piano: labels go under the staff the note is on (right hand under the top staff, left hand under the bottom one). On a chord, each digit moves up to the next note, low to high, so 1 3 5 labels a C‑E‑G chord; the labels stack with the top note's on top.</p>
     <p class="g-tip">When you finish a bar, other bars with exactly the same notes are offered: press <b>Copy labels</b> to label them too.</p>`],
 
   ['rec', 'Play along with your recording', `
