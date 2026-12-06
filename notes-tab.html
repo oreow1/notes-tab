@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>notes-tab</title>
+<link rel="stylesheet" href="app/app.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('tp-theme')||'dark'}catch(e){}</script>
+</head>
+<body>
+<div id="app">
+
+  <!-- ===== Top bar ===== -->
+  <header class="bar top">
+    <button class="btn" id="btnLibrary" title="Library: your saved songs (Ctrl+O to open a file)">☰ Library</button>
+    <div class="song-title"><b id="songTitle">No song open</b><span id="songArtist"></span></div>
+    <span class="spacer"></span>
+    <label class="select-wrap tab-ui" title="Which instrument's part to show">
+      <select id="trackSelect" disabled><option>Track</option></select>
+    </label>
+    <button class="btn tab-ui" id="btnMixer" disabled title="Mute, solo and volume for each instrument">Mixer</button>
+    <button class="btn toggle tab-ui" id="btnFinger" disabled title="Fingering: click a note and type a finger (G)">Fingering</button>
+    <div class="pop-anchor">
+      <button class="btn" id="btnView" title="Tab-only view, zoom, light/dark, follow cursor, instrument sounds">View ▾</button>
+      <div class="popover view-pop" id="viewPop" hidden>
+        <h4 class="vhead first">Sheet</h4>
+        <div class="vrow tab-ui"><span>Staff (this song)</span><div class="seg" id="staffSeg" title="Tab, notation, or both for this song (T switches)"><button data-staff="tab">Tab</button><button data-staff="both">Both</button><button data-staff="score">Notation</button></div></div>
+        <div class="vrow tab-ui"><span>Jianpu 简谱 (this song)</span><div class="seg" id="jianpuSeg" title="Numbered notation: off, a jianpu line added under the staff, or jianpu only (J switches)"><button data-jianpu="off">Off</button><button data-jianpu="add">Add</button><button data-jianpu="only">Only</button></div></div>
+        <div class="vrow tab-ui"><span>Default for new songs</span><div class="seg" id="staffDefSeg" title="What a song you haven't set a staff for starts with"><button data-staff="tab">Tab</button><button data-staff="both">Both</button><button data-staff="score">Notation</button></div></div>
+        <div class="vrow tab-ui"><span>Play cursor</span><div class="seg" id="cursorSeg" title="What shows where it is playing: the note, the whole bar, or nothing (B switches)"><button data-cursor="note">Note</button><button data-cursor="bar">Bar</button><button data-cursor="off">Off</button></div></div>
+        <div class="vrow tab-ui"><span>Labels &amp; bar notes</span><button class="btn toggle" id="btnLabels" title="Show fingering labels and bar notes under the bars">On</button></div>
+        <div class="vrow"><span><span class="tabtxt">Follow cursor</span><span class="pdftxt">Follow recording</span></span><button class="btn toggle" id="btnFollow" title="Scroll the sheet along with playback (F)">On</button></div>
+        <h4 class="vhead">Size &amp; look</h4>
+        <div class="vrow"><span>Zoom</span><span class="zoom"><button class="btn icon" id="zoomOut" title="Smaller">−</button><span id="zoomLabel">115%</span><button class="btn icon" id="zoomIn" title="Bigger">+</button></span></div>
+        <div class="vrow tab-ui"><span>Space between lines</span><span class="zoom"><button class="btn icon" id="spaceLess" title="Less space between lines">−</button><span id="spaceLabel">Normal</span><button class="btn icon" id="spaceMore" title="More space between lines">+</button></span></div>
+        <div class="vrow"><span>Theme</span><div class="seg" id="themeSeg"><button data-theme="dark">Dark</button><button data-theme="light">Light</button></div></div>
+        <h4 class="vhead tab-ui">Print</h4>
+        <div class="vrow tab-ui"><span>Print or save as PDF</span><button class="btn" id="btnPrint" title="Print the sheet, with or without labels and bar notes (Ctrl+P)">Print…</button></div>
+        <h4 class="vhead tab-ui">Instrument sounds</h4>
+        <div class="vcol tab-ui"><span class="small muted" id="sfName">Built-in (small)</span>
+          <div class="vbtns"><button class="btn" id="btnSfLoad" title="Use a bigger, better-sounding .sf2 / .sf3 soundfont">Load soundfont…</button><button class="btn" id="btnSfReset" hidden>Use built-in</button></div>
+        </div>
+      </div>
+    </div>
+    <button class="btn" id="btnPanel" title="Show or hide the sections and notes panel">Panel</button>
+    <button class="btn icon" id="btnHelp" title="Keyboard shortcuts (?)">?</button>
+    <button class="btn primary" id="btnOpen" title="Open a Guitar Pro, MusicXML or PDF file">Open file</button>
+    <input type="file" id="sfInput" hidden accept=".sf2,.sf3">
+    <input type="file" id="fileInput" hidden accept=".gp,.gp3,.gp4,.gp5,.gpx,.gp7,.gp8,.xml,.musicxml,.mxl,.capx,.tex,.alphatex,.pdf,application/pdf">
+    <input type="file" id="audioInput" hidden multiple accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac">
+    <input type="file" id="importInput" hidden accept=".json,application/json">
+  </header>
+
+  <!-- ===== Main ===== -->
+  <main class="main">
+    <section class="sheet-wrap">
+      <div id="sheetScroll" class="sheet-scroll">
+        <div id="welcome" class="welcome">
+          <div class="drop-card">
+            <div class="drop-icon">♪</div>
+            <h2>Drop a tab file or PDF here</h2>
+            <p>Guitar Pro files from Songsterr (<code>.gp</code>, <code>.gp5</code>, <code>.gpx</code> …), MusicXML, or a PDF score such as jianpu to practise with your own recording.</p>
+            <p class="muted">Every song you open is kept in your Library, with its notes, loops and recording.</p>
+            <button class="btn primary big" id="btnOpen2">Open file</button>
+          </div>
+        </div>
+        <div class="paper" id="paper" hidden>
+          <div id="at"></div>
+        </div>
+        <div class="pdf-view" id="pdfView" hidden></div>
+      </div>
+      <div class="pdf-setup" id="pdfSetup" hidden></div>
+      <div id="loading" class="loading" hidden>Loading…</div>
+    </section>
+
+    <!-- Right panel -->
+    <aside class="panel" id="panel">
+      <div class="card sel-card" id="selCard">
+        <div class="sel-head"><span id="selLabel">Click a bar to select it</span><button class="link" id="selClear" hidden>Clear</button></div>
+        <p class="muted small" id="selHint">Drag across bars to select several. A toolbar appears right above them.</p>
+        <div class="sel-actions" id="selActions" hidden>
+          <button class="btn" id="actNote">✎ Note</button>
+          <button class="btn" id="actSection">⧉ Section</button>
+          <button class="btn" id="actLoop">⟲ Loop</button>
+          <div class="swatches" id="swatches"></div>
+        </div>
+      </div>
+
+      <div class="panel-block">
+        <h4>Sections</h4>
+        <div id="sectionList" class="list"><p class="muted small empty">Select some bars, then press <b>Section</b> to name them (e.g. “Verse 1”).</p></div>
+      </div>
+      <div class="panel-block">
+        <h4>Notes</h4>
+        <div id="noteList" class="list"><p class="muted small empty">Select a bar, then press <b>Note</b>.</p></div>
+      </div>
+      <div class="panel-block">
+        <h4>Highlight colours</h4>
+        <div id="legend" class="legend"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- ===== Bottom transport bar ===== -->
+  <footer class="bar bottom">
+    <button class="play" id="btnPlay" disabled title="Play / pause (Space)">▶</button>
+    <button class="btn icon" id="btnStop" disabled title="Back to start (Home)">⏮</button>
+    <span class="time" id="timeLabel">0:00 / 0:00</span>
+    <input type="range" id="seek" min="0" max="1000" value="0" disabled class="seek" aria-label="Position">
+    <canvas id="waveBar" class="wave-bar" hidden></canvas>
+    <div class="pop-anchor">
+      <button class="btn" id="btnSpeed" title="Playback speed ( [ and ] keys )">Speed 100%</button>
+      <div class="popover" id="speedPop" hidden>
+        <div class="row"><input type="range" id="speedRange" min="25" max="150" step="5" value="100"><b id="speedVal">100%</b></div>
+        <div class="chips" id="speedChips"></div>
+      </div>
+    </div>
+    <button class="btn toggle" id="btnLoop" title="Loop the selected bars, or the whole song (L)">⟲ <span class="long" id="loopLabel">Loop</span></button>
+    <button class="btn toggle" id="btnCountIn" title="One bar of clicks before playback starts (C)"><span class="long">Count-in</span><span class="short">1·2</span></button>
+    <div class="pop-anchor">
+      <button class="btn toggle" id="btnMetro" title="Metronome click while playing (M)"><span class="long">Metronome</span><span class="short">♩</span></button>
+      <div class="popover tempo-pop" id="tempoPop" hidden></div>
+    </div>
+    <div class="seg" id="sourceSeg" title="Play with the built-in instruments, or your own recording">
+      <button class="on" data-src="synth"><span class="tabtxt">Synth</span><span class="pdftxt">Click</span></button><button data-src="audio" id="srcAudio" disabled><span class="long"><span class="tabtxt rec-name" id="recName">Recording</span><span class="pdftxt">Recording</span></span><span class="short">Rec</span><span class="tabtxt rec-caret" id="recCaret" hidden>▾</span></button>
+    </div>
+    <div class="popover rec-menu" id="recMenu" hidden></div>
+    <button class="btn" id="btnAudio" disabled title="Add an MP3 of the song and line it up with the tab"><span id="audioLabel">+ Recording</span></button>
+  </footer>
+</div>
+
+<!-- Mixer popover -->
+<div class="popover mixer" id="mixerPop" hidden></div>
+
+<!-- Library drawer -->
+<div class="drawer-back" id="drawerBack" hidden></div>
+<aside class="drawer" id="drawer" hidden>
+  <div class="drawer-head">
+    <h3>Library</h3>
+    <button class="btn icon" id="drawerClose" title="Close">✕</button>
+  </div>
+  <input type="search" id="libSearch" placeholder="Search songs…" class="search">
+  <div id="libList" class="lib-list"></div>
+  <div class="drawer-foot">
+    <button class="btn primary" id="btnOpen3">Open file…</button>
+    <div class="backup">
+      <button class="btn" id="btnExport" title="Save every song with its notes, sections and sync to one file">Export backup</button>
+      <button class="btn" id="btnImport" title="Load a backup file">Import</button>
+    </div>
+    <label class="small muted"><input type="checkbox" id="exportAudio"> Include recordings (makes the file much bigger)</label>
+  </div>
+</aside>
+
+<!-- Modal -->
+<div class="modal-back" id="modalBack" hidden>
+  <div class="modal" id="modal" role="dialog" aria-modal="true"></div>
+</div>
+
+<div id="toasts" class="toasts"></div>
+<div id="dropOverlay" class="drop-overlay" hidden><div>Drop to open</div></div>
+
+<script src="lib/alphatab-src.js"></script>
+<script src="lib/soundfont.js"></script>
+<script src="lib/bravura.js"></script>
+<script src="lib/petaluma-script.js"></script>
+<script src="lib/petaluma-music.js"></script>
+<!-- the app: plain scripts sharing one global scope; boot.js starts it once all are loaded (see app/core.js) -->
+<script src="app/core.js"></script>
+<script src="app/practice.js"></script>
+<script src="app/app.js"></script>
+<script src="app/fingering.js"></script>
+<script src="app/recordings.js"></script>
+<script src="app/library.js"></script>
+<script src="app/print.js"></script>
+<script src="app/pdf.js"></script>
+<script src="app/boot.js"></script>
+</body>
+</html>
