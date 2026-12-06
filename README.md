@@ -6,6 +6,7 @@ A practice player for tabs and scores that runs in your browser. No install, no 
 - **PDF scores** (e.g. erhu jianpu): highlight, add notes, and follow along with a recording.
 - **Practice tools**: loops, speed control, count-in, metronome, sections, highlights, bar notes and fingering labels.
 - **Your own recordings**: sync an MP3 to the tab and play along.
+- **Draw and customise**: annotate with a stylus; light, sepia, dark and navy themes for the whole sheet; your own colours, fonts (or upload one), sizes and spacing.
 
 ## Use it
 

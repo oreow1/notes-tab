@@ -10,6 +10,8 @@
 
 const INK_COLORS = { pen: ['#dc2626', '#2563eb', '#111827', '#16a34a'], hl: ['#facc15', '#4ade80', '#f472b6', '#60a5fa'] };
 const INK_WIDTHS = { pen: [1.5, 3, 5], hl: [10, 16, 24] }; // px at 100% zoom (tab) or on a 900 px wide page (PDF)
+// the black pen draws in the sheet's ink colour (see .ink-pen in app.css), so its swatch shows that colour
+const inkShownColor = c => c === '#111827' ? 'var(--paper-ink)' : c;
 const INK_HIDE_MS = 3500; // the side bar slides away after this long without drawing or touching it
 const PDF_REF_W = 900;
 const Ink = {
@@ -346,13 +348,19 @@ function syncInkUi() {
   $('#btnDraw')?.classList.toggle('on', Ink.on);
   for (const b of $$('#inkBar [data-tool]')) b.classList.toggle('on', Ink.on && b.dataset.tool === Ink.tool);
   const t = Ink.tool === 'eraser' ? 'pen' : Ink.tool, [ci, wi] = Ink.pick[t];
-  $('#inkColorDot').style.background = INK_COLORS[t][ci];
+  $('#inkColorDot').style.background = inkShownColor(INK_COLORS[t][ci]);
   $('#inkColorDot').classList.toggle('hl', t === 'hl');
   $('#inkFinger').classList.toggle('on', Ink.fingerDraws);
   $('#inkUndo').disabled = !Ink.undo.length; $('#inkRedo').disabled = !Ink.redo.length;
   $('#inkFull').title = isFull() ? 'Leave fullscreen (Esc)' : 'Fullscreen';
   $('#inkFull').innerHTML = isFull() ? INK_ICONS.unfull : INK_ICONS.full;
   $('#inkDone').hidden = !Ink.on;
+  $('#inkLabels').hidden = S.kind !== 'tab';
+  $('#inkLabels').classList.toggle('on', !!S.fmode);
+  // in the browser's fullscreen, Esc would leave it: while labelling, a short Esc stops the label instead
+  // (Chrome / Edge: hold Esc to leave fullscreen)
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if (S.fmode && fsEl) navigator.keyboard?.lock?.(['Escape']).catch(() => { }); else navigator.keyboard?.unlock?.();
   $('#btnFull')?.classList.toggle('on', isFull());
   const pop = $('#inkPop');
   if (!pop.hidden) renderInkPop();
@@ -361,7 +369,7 @@ function renderInkPop() {
   const pop = $('#inkPop'), t = Ink.tool === 'eraser' ? 'pen' : Ink.tool, [ci, wi] = Ink.pick[t];
   pop.innerHTML = '';
   pop.append(
-    h('div', { class: 'row' }, INK_COLORS[t].map((c, i) => h('button', { class: i === ci ? 'pick' : '', title: t === 'hl' ? 'Highlighter colour' : 'Pen colour', onclick: () => setInkPick(i, null) }, h('span', { class: 'dot' + (t === 'hl' ? ' hl' : ''), style: `background:${c}` })))),
+    h('div', { class: 'row' }, INK_COLORS[t].map((c, i) => h('button', { class: i === ci ? 'pick' : '', title: t === 'hl' ? 'Highlighter colour' : 'Pen colour', onclick: () => setInkPick(i, null) }, h('span', { class: 'dot' + (t === 'hl' ? ' hl' : ''), style: `background:${inkShownColor(c)}` })))),
     h('div', { class: 'row' }, INK_WIDTHS[t].map((w, i) => h('button', { class: i === wi ? 'pick' : '', title: ['Thin', 'Medium', 'Thick'][i], onclick: () => setInkPick(null, i) }, h('span', { class: 'w', style: `height:${Math.min(12, Math.max(2, w * (t === 'hl' ? 0.45 : 1.2)))}px` })))));
 }
 const INK_ICONS = {
@@ -377,6 +385,7 @@ const INK_ICONS = {
   full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
   unfull: '<svg viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
   done: '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>',
+  finger: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10 9.6l2.6-1.6v8.4M10 16.4h5.2"/></svg>',
 };
 function buildInkBar() {
   const b = (id, icon, title, onclick, extra = {}) => { const el = h('button', { id, title, onclick, ...extra }); el.innerHTML = INK_ICONS[icon]; return el; };
@@ -393,7 +402,10 @@ function buildInkBar() {
     b('inkClear', 'clear', 'Clear the drawings on this page (PDF) or part', () => { inkClear(); keepInkBar(); }),
     sep(),
     b('inkFinger', 'hand', 'Finger draws: off = only a pen or the mouse draws and a finger scrolls', () => { Ink.fingerDraws = !Ink.fingerDraws; Prefs.set('inkFinger', Ink.fingerDraws); syncInkUi(); keepInkBar(); }),
-    sep(), play,
+    sep(),
+    // fingering labels from the side bar too (in fullscreen the top bar's Fingering button is hidden)
+    b('inkLabels', 'finger', 'Fingering: tap a note, then type a finger (G). Tap again when done.', () => { setFingerMode(!S.fmode); keepInkBar(); }),
+    play,
     b('inkFull', 'full', 'Fullscreen', () => setFullscreen()),
     b('inkDone', 'done', 'Done drawing (D)', () => setDrawMode(false)));
   bar.addEventListener('pointerdown', e => { e.stopPropagation(); keepInkBar(); });
@@ -417,7 +429,7 @@ function inkKey(e) {
   if (e.ctrlKey || e.altKey || e.metaKey) return false;
   if (k === 'd') { setDrawMode(!Ink.on); return true; }
   if (e.key === 'Escape' && Ink.on) { setDrawMode(false); return true; }
-  if (e.key === 'Escape' && isFull()) { setFullscreen(false); return true; }
+  if (e.key === 'Escape' && isFull() && !S.fmode) { setFullscreen(false); return true; }
   return false;
 }
 function toggleInkShown() {

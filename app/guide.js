@@ -1,4 +1,4 @@
-/* notes-tab: the ? window (Guide + Keyboard shortcuts).
+/* notes-tab: the ? window (Guide + Keyboard shortcuts + Settings, which is in settings.js).
    Plain script (no build step); shares the page's globals with the other files, see core.js.
    The guide is one scrolling page; the topic list beside it jumps to a topic and marks the one in view. */
 'use strict';
@@ -49,9 +49,20 @@ const GUIDE = [
       <li><b>Play cursor</b> (<kbd>B</kbd>): a line on the note being played, a tint on the whole bar, or nothing.</li>
       <li><b>Follow cursor</b> (<kbd>F</kbd>): scroll the sheet along with playback.</li>
       <li><b>Labels &amp; bar notes</b>: show or hide your fingering labels and notes.</li>
-      <li><b>Zoom</b>, <b>Space between lines</b> and <b>Theme</b> (dark or light).</li>
+      <li><b>Zoom</b>, <b>Space between lines</b> and <b>Theme</b>: Light, Sepia, Dark or Navy, or <b>Auto</b> (Light by day, Dark or Navy at night, following your computer). The theme colours the sheet too; with a PDF open, <b>Tint PDF pages</b> darkens or warms the pages to match.</li>
     </ul>
     <p class="g-tip">In the Notation and Both views, hover over a note to see its string and fret.</p>`],
+
+  ['look', 'Colours, fonts, sizes and spacing', `
+    <p>Open the <b>Settings</b> tab at the top of this window (or <b>View ▾ → Settings…</b>). Changes show on the sheet straight away and apply to every song.</p>
+    <ul>
+      <li><b>Theme and colours</b>: pick Light, Sepia, Dark or Navy, then change any colour: the sheet background, the notes (with the tab and jianpu numbers), the staff lines, the labels and bar notes, and for the app the window background, bars and panels, text, accent and play cursor. Each theme keeps its own colours; <b>use theme colour</b> puts one back.</li>
+      <li><b>Fonts</b>: pick a font for the labels and bar notes, the tab numbers, the jianpu numbers, the title and lyrics, and the app's buttons. Each list only shows fonts this computer has. <b>Music symbols</b> switches the notes and clefs between Petaluma (handwritten) and Bravura (printed); the page reloads for that.</li>
+      <li><b>+ Add font file…</b> adds your own font (<code>.ttf</code> <code>.otf</code> <code>.ttc</code> <code>.woff</code> <code>.woff2</code>). It shows under its own name (from inside the font file) in “Your fonts” in every list, and is kept in this browser. Press × on it to remove it.</li>
+      <li><b>Sizes</b>: the whole sheet (zoom), and separately the labels, bar notes, tab numbers, jianpu numbers and the app's buttons and menus (handy on a tablet).</li>
+      <li><b>Spacing</b>: space between lines, space between notes, and bars per line (Auto fits the width).</li>
+    </ul>
+    <p class="g-tip"><b>Reset to defaults</b> puts everything back; fonts you added stay.</p>`],
 
   ['jianpu', 'Jianpu 简谱', `
     <ol>
@@ -80,7 +91,7 @@ const GUIDE = [
       <li>Press <b>✓</b>, <kbd>D</kbd> or <kbd>Esc</kbd> when done.</li>
     </ol>
     <p class="g-tip">The tools slide away after a few seconds without drawing; tap the small tab at the left edge, start drawing, or move the mouse to the edge to bring them back. Drawings stay with their bar (or PDF page) when you zoom or the lines re-flow, are saved with the song, and can be hidden in <b>View ▾ → Drawings</b> or left out when printing.</p>
-    <p class="g-tip"><b>⛶ Fullscreen</b> (top bar) shows just the sheet, with the same side bar for drawing, play / pause and leaving fullscreen (or <kbd>Esc</kbd>).</p>`],
+    <p class="g-tip"><b>⛶ Fullscreen</b> (top bar) shows just the sheet, with the same side bar for drawing, <b>①</b> fingering labels (tap a note, then type a finger), play / pause and leaving fullscreen (or <kbd>Esc</kbd>; while labelling, the first <kbd>Esc</kbd> stops the label).</p>`],
 
   ['rec', 'Play along with your recording', `
     <ol>
@@ -124,17 +135,11 @@ const GUIDE = [
 ];
 
 /* Opens the ? window. shortcuts: the nodes for the Keyboard shortcuts tab. startTopic: a GUIDE id to scroll to. */
-function openHelp(shortcuts, startTopic = null) {
-  const body = h('div', { class: 'guide-body' });
-  const nav = h('nav', { class: 'guide-nav' });
-  const secs = GUIDE.map(([id, title, html], i) => {
-    const sec = h('section', { 'data-id': id }, h('h4', {}, `${i + 1} · ${title}`));
-    sec.insertAdjacentHTML('beforeend', html);
-    body.append(sec);
-    nav.append(h('button', { 'data-id': id, onclick: () => goTo(id, true) }, title));
-    return sec;
-  });
-  // a section's distance from the top of the guide's content; layout offsets don't change while it scrolls
+/* A topic list beside a scrolling page (the Guide, and Settings in settings.js): a topic jumps to its section,
+   and scrolling marks the section in view. set([[id, title, section], ...]) fills it (again after a rebuild). */
+function topicList(nav, body) {
+  let secs = [];
+  // a section's distance from the top of the page's content; layout offsets don't change while it scrolls
   const topOf = sec => sec.offsetTop - secs[0].offsetTop;
   const goTo = (id, smooth) => {
     const sec = secs.find(s => s.dataset.id === id); if (!sec) return;
@@ -153,33 +158,57 @@ function openHelp(shortcuts, startTopic = null) {
     if (left < nav.scrollLeft) nav.scrollLeft = left;
     else if (right > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = right - nav.clientWidth;
   };
-  // mark the topic at the top of the guide while scrolling (the last one once the page is at the bottom)
-  body.addEventListener('scroll', () => {
+  // mark the topic at the top of the page while scrolling (the last one once the page is at the bottom)
+  const onScroll = () => {
+    if (!secs.length) return;
+    if (!body.clientHeight) { mark(secs[0].dataset.id); return; } // not on screen yet (a hidden tab)
     const atEnd = body.scrollTop + body.clientHeight >= body.scrollHeight - 4;
     let cur = secs[0];
     for (const s of secs) if (topOf(s) - 24 <= body.scrollTop) cur = s;
     mark(atEnd ? secs[secs.length - 1].dataset.id : cur.dataset.id);
-  }, { passive: true });
+  };
+  body.addEventListener('scroll', onScroll, { passive: true });
+  const set = list => {
+    secs = list.map(([id, , sec]) => { sec.dataset.id = id; return sec; });
+    nav.replaceChildren(...list.map(([id, title]) => h('button', { 'data-id': id, onclick: () => goTo(id, true) }, title)));
+  };
+  return { set, goTo, mark, onScroll };
+}
+
+function openHelp(shortcuts, startTopic = null, tab = null) {
+  const body = h('div', { class: 'guide-body' });
+  const nav = h('nav', { class: 'guide-nav' });
+  const topics = topicList(nav, body);
+  topics.set(GUIDE.map(([id, title, html], i) => {
+    const sec = h('section', {}, h('h4', {}, `${i + 1} · ${title}`));
+    sec.insertAdjacentHTML('beforeend', html);
+    body.append(sec);
+    return [id, title, sec];
+  }));
 
   const panes = {
     guide: h('div', { class: 'help-pane guide' }, nav, body),
     keys: h('div', { class: 'help-pane keys-pane' }, shortcuts),
+    settings: settingsPane(),
   };
   const tabs = h('div', { class: 'help-tabs', role: 'tablist' },
     h('button', { 'data-tab': 'guide', role: 'tab' }, 'Guide'),
-    h('button', { 'data-tab': 'keys', role: 'tab' }, 'Keyboard shortcuts'));
+    h('button', { 'data-tab': 'keys', role: 'tab' }, 'Keyboard shortcuts'),
+    h('button', { 'data-tab': 'settings', role: 'tab' }, 'Settings'));
   const show = t => {
     for (const b of tabs.children) { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }
     for (const [k, p] of Object.entries(panes)) p.hidden = k !== t;
+    panes[t].refresh?.(); // a topic list set up while its tab was hidden marks the topic in view
     Prefs.set('helpTab', t);
   };
   tabs.onclick = e => { const t = e.target.closest('button')?.dataset.tab; if (t) show(t); };
 
   Modal.open([
-    h('h3', {}, 'Help'), tabs, panes.guide, panes.keys,
+    h('h3', {}, 'Help'), tabs, panes.guide, panes.keys, panes.settings,
     h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => Modal.close() }, 'Close')),
   ], 'help guide-modal');
   // the guide the first time; after that, whichever tab was used last
-  show(Prefs.get('helpTab', 'guide') === 'keys' ? 'keys' : 'guide');
-  if (startTopic) requestAnimationFrame(() => goTo(startTopic, false)); else mark(GUIDE[0][0]);
+  const last = Prefs.get('helpTab', 'guide');
+  show(tab || (panes[last] ? last : 'guide'));
+  if (startTopic) requestAnimationFrame(() => topics.goTo(startTopic, false)); else topics.mark(GUIDE[0][0]);
 }

@@ -742,7 +742,7 @@ const Pdf = (() => {
     for (const pg of P.pages) pg.ov.innerHTML = '';
     for (const b of r.boxes) {
       const pg = P.pages[b.page]; if (!pg) continue;
-      pg.ov.append(place(h('div', { class: 'hl pbox' + (P.sel?.box === b.id ? ' picked' : ''), style: `background:${b.color}55;--c:${b.color}` }), b.x, b.y, b.w, b.h));
+      pg.ov.append(place(h('div', { class: 'hl pbox' + (P.sel?.box === b.id ? ' picked' : ''), style: `background:color-mix(in srgb,${b.color} var(--hl-pa,33%),transparent);--c:${b.color}` }), b.x, b.y, b.w, b.h));
     }
     if (P.setup) drawSetup();
     for (const s of r.sections) {
@@ -1023,7 +1023,7 @@ const Pdf = (() => {
       case 'ArrowRight': if (usingAudio()) { e.preventDefault(); seekTo(P.audio.currentTime + 5); } break;
     }
   }
-  function showHelp() {
+  function showHelp(tab = null) {
     const rows = [
       ['Space', 'Play / pause'], ['Home', 'Back to the start (or loop start)'],
       ['← and →', 'Back / forward 5 seconds'], ['[ and ]', 'Slower / faster by 5%'],
@@ -1038,7 +1038,7 @@ const Pdf = (() => {
       h('h4', { class: 'vhead first' }, 'PDF scores'),
       h('div', { class: 'keys' }, rows.flatMap(([k, d]) => [h('span', {}, h('kbd', {}, k)), h('span', {}, d)])),
       h('p', { class: 'small muted', style: 'margin-top:12px' }, 'Mouse: drag a box on the page to highlight it, pin a note or name a section. Click a highlight to recolour or remove it. On the waveform at the bottom, click to jump and drag to loop. After “Follow…” is set up, click a line on the page to jump there.'),
-    ], 'pdf');
+    ], 'pdf', tab);
   }
   async function rename() {
     const r = rec(); if (!on() || !r) return;

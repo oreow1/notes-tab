@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>notes-tab</title>
 <link rel="stylesheet" href="app/app.css">
-<script>try{document.documentElement.dataset.theme=localStorage.getItem('tp-theme')||'dark'}catch(e){}</script>
+<script>/* theme and its custom colours before anything is drawn (see settings.js) */try{var d=document.documentElement,t=localStorage.getItem('tp-theme')||'dark';if(t==='auto')t=matchMedia('(prefers-color-scheme: dark)').matches?(localStorage.getItem('tp-autoDark')==='navy'?'navy':'dark'):'light';if(['light','sepia','dark','navy'].indexOf(t)<0)t='dark';d.dataset.theme=t;var c=(JSON.parse(localStorage.getItem('tp-look')||'{}').colors||{})[t]||{};for(var k in c)d.style.setProperty(k,c[k])}catch(e){}</script>
 </head>
 <body>
 <div id="app">
@@ -35,7 +35,9 @@
         <h4 class="vhead">Size &amp; look</h4>
         <div class="vrow"><span>Zoom</span><span class="zoom"><button class="btn icon" id="zoomOut" title="Smaller">−</button><span id="zoomLabel">115%</span><button class="btn icon" id="zoomIn" title="Bigger">+</button></span></div>
         <div class="vrow tab-ui"><span>Space between lines</span><span class="zoom"><button class="btn icon" id="spaceLess" title="Less space between lines">−</button><span id="spaceLabel">Normal</span><button class="btn icon" id="spaceMore" title="More space between lines">+</button></span></div>
-        <div class="vrow"><span>Theme</span><div class="seg" id="themeSeg"><button data-theme="dark">Dark</button><button data-theme="light">Light</button></div></div>
+        <div class="vrow"><span>Fonts, sizes, spacing</span><button class="btn" id="btnSettings" title="Fonts, label and number sizes, spacing, app size (in the ? window)">Settings…</button></div>
+        <div class="vrow"><span>Theme</span><div class="seg" id="themeSeg" title="Colours of the app and the sheet (more in Settings)"><button data-t="auto" title="Light by day, dark at night: follows your computer's light / dark setting">Auto</button><button data-t="light">Light</button><button data-t="sepia">Sepia</button><button data-t="dark">Dark</button><button data-t="navy">Navy</button></div></div>
+        <div class="vrow pdf-ui"><span>Tint PDF pages</span><button class="btn toggle" id="btnPdfTint" title="Darken or warm the PDF pages to match the theme">On</button></div>
         <h4 class="vhead tab-ui">Print</h4>
         <div class="vrow tab-ui"><span>Print or save as PDF</span><button class="btn" id="btnPrint" title="Print the sheet, with or without labels and bar notes (Ctrl+P)">Print…</button></div>
         <h4 class="vhead tab-ui">Instrument sounds</h4>
@@ -176,6 +178,7 @@
 <script src="app/library.js"></script>
 <script src="app/print.js"></script>
 <script src="app/pdf.js"></script>
+<script src="app/settings.js"></script>
 <script src="app/guide.js"></script>
 <script src="app/draw.js"></script>
 <script src="app/boot.js"></script>

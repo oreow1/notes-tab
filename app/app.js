@@ -20,7 +20,7 @@ async function init() {
     delete window.TP_PETALUMA_URL;
   }
   // Notation in Petaluma (handwritten, easier to read); Bravura only if Petaluma is missing.
-  const petaluma = S.petaluma = !!(window.TP_PETALUMA_MUSIC_URL && window.TP_PETALUMA_META);
+  const petaluma = S.petaluma = look().music !== 'bravura' && !!(window.TP_PETALUMA_MUSIC_URL && window.TP_PETALUMA_META);
   S.api = new at.AlphaTabApi($('#at'), {
     core: {
       useWorkers: false, fontDirectory: '', includeNoteBounds: true,
@@ -41,10 +41,10 @@ async function init() {
     const es = new at.EngravingSettings(); es.fillFromSmufl(window.TP_PETALUMA_META); res.engravingSettings = es;
   }
   delete window.TP_PETALUMA_MUSIC_URL; delete window.TP_PETALUMA_META;
-  // bar numbers handwritten in dark ink, a bit larger than alphaTab's small red ones
-  res.barNumberFont = new at.model.Font('Petaluma Script', 15, 0 /* plain */, 0 /* regular */);
-  res.barNumberColor = new at.model.Color(31, 35, 40, 255);
-  S.api.updateSettings();
+  // colours, fonts, sizes and spacing from the theme and Settings (font files the user added load first);
+  // bar numbers come out handwritten in the labels' ink, not alphaTab's small red ones
+  await loadUserFonts();
+  applyLook(false);
   S.api.loadSoundFont(S.sf);
   wireApi();
   wireUi();
@@ -334,7 +334,18 @@ function toggleFollow() {
   else toast(on ? 'The sheet follows the cursor' : 'Follow is off: scroll freely while it plays');
   syncViewUi();
 }
-function setTheme(t) { document.documentElement.dataset.theme = t; try { localStorage.setItem('tp-theme', t); } catch { } syncViewUi(); }
+/* The theme picked: light, sepia, dark, navy, or auto (light or the night theme, from the computer's setting). */
+const themeChoice = () => { try { return localStorage.getItem('tp-theme') || 'dark'; } catch { return 'dark'; } };
+const nightTheme = () => { try { return localStorage.getItem('tp-autoDark') === 'navy' ? 'navy' : 'dark'; } catch { return 'dark'; } };
+const resolveTheme = t => t === 'auto' ? (matchMedia('(prefers-color-scheme: dark)').matches ? nightTheme() : 'light') : t;
+function setTheme(t) {
+  try { localStorage.setItem('tp-theme', t); } catch { }
+  document.documentElement.dataset.theme = resolveTheme(t);
+  applyLook(); syncViewUi(); // custom colours for this theme, and the sheet redrawn in its colours
+  document.dispatchEvent(new Event('tp-theme')); // an open Settings tab shows the new theme's colours
+}
+function setNightTheme(t) { try { localStorage.setItem('tp-autoDark', t); } catch { } if (themeChoice() === 'auto') setTheme('auto'); }
+function togglePdfTint() { Prefs.set('pdfTint', !Prefs.get('pdfTint', true)); syncViewUi(); }
 function syncViewUi() {
   const staff = staffMode(), follow = Prefs.get('follow', true), hasTab = trackHasTab(), def = defaultStaffMode();
   $$('#staffSeg button').forEach(b => {
@@ -356,8 +367,10 @@ function syncViewUi() {
   const sp = Prefs.get('lineSpace', 0);
   $('#spaceLabel').textContent = sp ? '+' + sp : 'Normal';
   $('#spaceLess').disabled = sp <= 0; $('#spaceMore').disabled = sp >= SPACE_MAX;
-  const theme = document.documentElement.dataset.theme;
-  $$('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.theme === theme));
+  $$('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.t === themeChoice()));
+  const tint = Prefs.get('pdfTint', true);
+  document.documentElement.classList.toggle('pdf-plain', !tint);
+  $('#btnPdfTint').classList.toggle('on', tint); $('#btnPdfTint').textContent = tint ? 'On' : 'Off';
   $('#sfName').textContent = S.sfName ? S.sfName : 'Built-in (small, basic sound)';
   $('#btnSfReset').hidden = !S.sfName;
 }
@@ -376,8 +389,8 @@ async function useBuiltInSounds() {
   await DB.delKv('soundfont').catch(() => { });
   syncViewUi();
 }
-function showHelp() {
-  if (S.kind === 'pdf') { Pdf.showHelp(); return; }
+function showHelp(tab = null) {
+  if (S.kind === 'pdf') { Pdf.showHelp(tab); return; }
   const groups = [
     ['Playing', [['Space', 'Play / pause'], ['Home', 'Back to the start (or loop start)'], ['[ and ]', 'Slower / faster by 5%']]],
     ['Practice', [['L', 'Loop on/off. With bars selected: loop those bars'], ['C', 'Count-in on/off (also before every loop repeat)'], ['M', 'Metronome on/off (also over a recording)']]],
@@ -390,7 +403,7 @@ function showHelp() {
   openHelp([
     h('div', { class: 'help-cols' }, h('div', {}, groups.slice(0, 3).map(group)), h('div', {}, groups.slice(3).map(group))),
     h('p', { class: 'small muted', style: 'margin-top:12px' }, 'Mouse: click a bar to select it, drag across bars to select several. Click a section label to loop it. While Loop is on, dragging across bars loops those bars instead. Click a bar note under the sheet to edit it. In the Notation and Both views, hover over a note to see its string and fret.'),
-  ]);
+  ], null, tab);
 }
 
 /* ------------------------------------------------------------------ */
@@ -663,7 +676,7 @@ function drawOverlay() {
       const i = mb.index, r = mb.visualBounds;
       const box = (cls, extra = '') => h('div', { class: cls, style: `left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${r.h}px;${extra}` });
       const col = rec.highlights[i];
-      if (col) ov.append(box('hl', `background:${col}40`));
+      if (col) ov.append(box('hl', `background:color-mix(in srgb,${col} var(--hl-a,25%),transparent)`));
       if (loopR && i >= loopR.start && i <= loopR.end) ov.append(box('loopband'));
       if (S.sel && i >= S.sel.start && i <= S.sel.end) { ov.append(box('sel')); if (i === S.sel.start) selBox = r; }
       for (const s of rec.sections) if (i >= s.start && i <= s.end)
@@ -678,7 +691,7 @@ function drawOverlay() {
       }
       const n = notesByBar.get(i);
       if (n && showLabels) {
-        const bn = h('div', { class: 'bar-note', style: `left:${r.x + 3}px;top:${below + (fingRow ? 26 + LABEL_ROW * Math.max(0, labelStack(lastStaff()) - 1) : 5) * lsc}px;max-width:${Math.max(60, r.w - 6)}px;-webkit-line-clamp:${NOTE_LINES}`, title: 'Click to edit' }, n.text);
+        const bn = h('div', { class: 'bar-note', style: `left:${r.x + 3}px;top:${below + (fingRow ? 10 + labelRow() * Math.max(1, labelStack(lastStaff())) : 5) * lsc}px;max-width:${Math.max(60, r.w - 6)}px;-webkit-line-clamp:${NOTE_LINES}`, title: 'Click to edit' }, n.text);
         stopAt(bn); bn.addEventListener('click', () => addOrEditNote(i));
         ov.append(bn);
       } else if (n) {
@@ -955,11 +968,15 @@ function wireUi() {
   $$('#jianpuSeg button').forEach(b => b.onclick = () => setJianpuMode(b.dataset.jianpu));
   $$('#cursorSeg button').forEach(b => b.onclick = () => setCursorMode(b.dataset.cursor));
   $('#btnFollow').onclick = toggleFollow;
-  $$('#themeSeg button').forEach(b => b.onclick = () => setTheme(b.dataset.theme));
+  $$('#themeSeg button').forEach(b => b.onclick = () => setTheme(b.dataset.t));
+  // Auto follows the computer switching between light and dark
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (themeChoice() === 'auto') setTheme('auto'); });
+  $('#btnPdfTint').onclick = togglePdfTint;
   $('#btnSfLoad').onclick = () => $('#sfInput').click();
   $('#sfInput').onchange = e => { if (e.target.files[0]) loadSoundFontFile(e.target.files[0]); e.target.value = ''; };
   $('#btnSfReset').onclick = () => useBuiltInSounds();
-  $('#btnHelp').onclick = showHelp;
+  $('#btnHelp').onclick = () => showHelp();
+  $('#btnSettings').onclick = () => { $('#viewPop').hidden = true; showHelp('settings'); };
   syncViewUi();
 
   $('#trackSelect').onchange = e => {

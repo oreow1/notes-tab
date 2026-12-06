@@ -25,7 +25,8 @@ function noteOf(beat, k) {
   const ns = beat.notes;
   return (strOf(k.string) != null ? ns.find(n => n.string === k.string) : k.pitch != null ? ns.find(n => n.realValue === k.pitch) : null) || ns[0];
 }
-const LABEL_ROW = 16; // height of one label row (at 100% zoom); a chord's labels stack, the top note's on top
+// height of one label row (at 100% zoom, scaled by Settings → Labels size); a chord's labels stack, the top note's on top
+const labelRow = () => 16 * look().labelSize / 100;
 const noteName = n => PITCH_NAMES[n.realValue % 12] + (Math.floor(n.realValue / 12) - 1); // MIDI 60 = C4
 function stringName(note) {
   const tun = note.beat.voice.bar.staff.tuning; // highest string first
@@ -90,7 +91,7 @@ function fingerPos(k, bottoms, row = 0) {
   const x = nb ? nb.x + nb.w / 2 : bb.visualBounds.x + bb.visualBounds.w / 2;
   const y = (sys && bottoms.get(sys)?.(k.staff ?? 0)) ?? (bb.realBounds.y + bb.realBounds.h);
   const sc = S.api.settings.display.scale;
-  return { x, y: y + (3 + row * LABEL_ROW) * sc, note };
+  return { x, y: y + (3 + row * labelRow()) * sc, note };
 }
 /* The beat under the mouse. alphaTab's getBeatAtPos can give the wrong staff of a part with several staves (a click
    on piano's right hand returns the left hand), so this picks the shown track's staff nearest the click itself. */
@@ -205,6 +206,7 @@ function setFingerMode(on, quiet = false) {
   S.fmode = on; S.fedit = null;
   document.body.classList.toggle('finger-mode', on);
   $('#btnFinger').classList.toggle('on', on);
+  syncInkUi(); // the side bar's fingering button (fullscreen)
   if (on) {
     clearSelection();
     if (!Prefs.get('labels', true)) { Prefs.set('labels', true); syncViewUi(); ensureLabelSpace(); }
@@ -219,10 +221,10 @@ function labelSpace() {
   let px = 10 + SPACE_STEP * Prefs.get('lineSpace', 0);
   const rec = S.song;
   if (rec && S.kind === 'tab' && showLabelsNow()) {
-    if (hasFingers()) px += 24 + LABEL_ROW * Math.max(0, labelStack(lastStaff()) - 1);
+    if (hasFingers()) px += 8 + labelRow() * Math.max(1, labelStack(lastStaff()));
     if (rec.notes.length) {
       // the tallest bar note as last drawn; before the first drawing, a rough guess from the text length
-      const guess = () => 17 * Math.min(NOTE_LINES, Math.max(...rec.notes.map(n => n.text.split('\n').reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 40)), 0))));
+      const guess = () => 17 * look().noteSize / 100 * Math.min(NOTE_LINES, Math.max(...rec.notes.map(n => n.text.split('\n').reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 40)), 0))));
       px += 10 + (S.notePx || guess());
     }
   }
@@ -236,7 +238,7 @@ function upperLabelSpace() {
   if (!S.song || S.kind !== 'tab' || !showLabelsNow() || lastStaff() < 1) return 0;
   let rows = 0;
   for (let s = 0; s < lastStaff(); s++) rows = Math.max(rows, labelStack(s));
-  return rows ? 24 + LABEL_ROW * (rows - 1) : 0;
+  return rows ? 8 + labelRow() * rows : 0;
 }
 function ensureLabelSpace(render = true) {
   const up = upperLabelSpace(), want = labelSpace(), d = S.api.settings.display;

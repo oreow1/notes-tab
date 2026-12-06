@@ -177,7 +177,7 @@ const S = {
   kind: 'tab', // 'tab' (Guitar Pro / MusicXML) or 'pdf' (see pdf.js)
   api: null, sf: null, song: null, score: null, trackIdx: 0,
   sel: null, selDown: null, playing: false, ready: false, source: 'synth',
-  endTime: 0, seeking: false, saveTimer: 0, songs: [],
+  endTime: 0, seeking: false, saveTimer: 0, savePending: null, songs: [],
   colorLabels: Prefs.get('colorLabels', COLORS.map(c => c.label)),
   sfBuiltIn: null, sfName: null, // the built-in soundfont, and the name of a loaded one (null = built-in)
   petaluma: false,       // the Petaluma music font is in use (its time signatures get shrunk)
@@ -197,5 +197,15 @@ function saveSong() {
   // the recording in use lives in rec.audioName / rec.sync; keep its entry in the list up to date
   const cur = activeRecording(rec);
   if (cur) { cur.name = rec.audioName || cur.name; cur.sync = rec.sync; }
-  S.saveTimer = setTimeout(() => DB.putSong(rec).catch(e => toast('Could not save: ' + e.message, true)), 250);
+  S.savePending = rec;
+  S.saveTimer = setTimeout(flushSave, 250);
 }
+/* Write a waiting save now (saveSong waits a moment so a burst of changes is one write). Also run when the page
+   is closed, reloaded or hidden, so the last change isn't lost. */
+function flushSave() {
+  clearTimeout(S.saveTimer);
+  const rec = S.savePending; S.savePending = null;
+  if (rec) DB.putSong(rec).catch(e => toast('Could not save: ' + e.message, true));
+}
+addEventListener('pagehide', flushSave);
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });

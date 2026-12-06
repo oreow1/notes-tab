@@ -36,14 +36,25 @@ PRACTICE
   Play cursor (View, or B): Note shows a moving line on the note being played (with a faint tint on
     its bar), Bar shows only the tint on the bar being played, Off shows nothing. Kept per song.
   Bar notes show under their bar in handwriting; click one to edit it.
+  THEMES (View -> Theme): Light, Sepia, Dark or Navy, for the app and the sheet, or Auto (Light by day,
+    Dark or Navy at night, following the computer's light / dark setting; pick which in Settings). With a PDF open, "Tint PDF
+    pages" darkens or warms the pages to match. Prints are black on white unless you tick "Use the theme's
+    colours" in the Print window.
+  SETTINGS (? -> Settings, or View -> Settings...): your own colours for each theme (sheet background, notes,
+    staff lines, labels, window, bars and panels, text, accent, play cursor); fonts for the labels and bar notes, tab numbers, jianpu
+    numbers, title and lyrics, and the app's buttons; music symbols in Petaluma (handwritten) or Bravura
+    (printed). "+ Add font file..." adds your own .ttf / .otf / .ttc / .woff / .woff2 (kept in this browser).
+    Sizes for the labels, bar notes, tab and jianpu numbers and the app itself; space between lines and notes,
+    bars per line. For every song; "Reset to defaults" puts it all back (the theme stays).
   DRAWING (D, or "✎ Draw" in the top bar): draw on the sheet with a stylus or the mouse. Tools on the left:
     pen (follows pen pressure), highlighter, eraser (touch a drawing to remove it; the pen's eraser end works
     too), colour and width, undo / redo (Ctrl+Z / Ctrl+Y), clear. A finger scrolls, so a resting palm leaves
     no marks; tap the hand button to draw with a finger. The tools slide away after a few seconds without
     drawing: tap the small tab at the left edge to bring them back. Drawings stay with their bar (or PDF
     page) when you zoom, are saved with the song, and can be hidden (View -> Drawings) or left out of a print.
-  FULLSCREEN (⛶ in the top bar): just the sheet, with the side bar for drawing, play / pause and leaving
-    fullscreen (or Esc).
+  FULLSCREEN (⛶ in the top bar): just the sheet, with the side bar for drawing, fingering labels (the ① button,
+    or G), play / pause and leaving fullscreen (or Esc; while labelling, Esc first stops the label, and in
+    Chrome / Edge you hold Esc to leave fullscreen).
   In the Notation and Both views, hover over a note to see its string and fret.
   Print or save as PDF: View -> Print... (or Ctrl+P). Choose whether to include the fingering labels
     and bar notes, and the highlight colours and sections. For a PDF, pick "Save as PDF" as the printer.
