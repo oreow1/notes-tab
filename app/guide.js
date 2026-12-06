@@ -71,6 +71,17 @@ const GUIDE = [
     <p class="g-tip">Piano: labels go under the staff the note is on (right hand under the top staff, left hand under the bottom one). On a chord, each digit moves up to the next note, low to high, so 1 3 5 labels a C‑E‑G chord; the labels stack with the top note's on top.</p>
     <p class="g-tip">When you finish a bar, other bars with exactly the same notes are offered: press <b>Copy labels</b> to label them too.</p>`],
 
+  ['draw', 'Draw on the sheet', `
+    <ol>
+      <li>Press <b>✎ Draw</b> (top bar) or <kbd>D</kbd>. The drawing tools appear on the left: <b>pen</b>, <b>highlighter</b>, <b>eraser</b>, and the colour button (colours and widths).</li>
+      <li>Draw with a stylus or the mouse. The pen follows how hard you press. A finger scrolls the sheet, so your palm can rest on the screen; tap <b>✋</b> to draw with a finger instead.</li>
+      <li>The eraser removes a whole drawing when you touch it. The pen's eraser end works too.</li>
+      <li><b>Undo</b> / <b>Redo</b> (<kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>), and the bin clears the drawings on this page (PDF) or part.</li>
+      <li>Press <b>✓</b>, <kbd>D</kbd> or <kbd>Esc</kbd> when done.</li>
+    </ol>
+    <p class="g-tip">The tools slide away after a few seconds without drawing; tap the small tab at the left edge, start drawing, or move the mouse to the edge to bring them back. Drawings stay with their bar (or PDF page) when you zoom or the lines re-flow, are saved with the song, and can be hidden in <b>View ▾ → Drawings</b> or left out when printing.</p>
+    <p class="g-tip"><b>⛶ Fullscreen</b> (top bar) shows just the sheet, with the same side bar for drawing, play / pause and leaving fullscreen (or <kbd>Esc</kbd>).</p>`],
+
   ['rec', 'Play along with your recording', `
     <ol>
       <li>Press <b>+ Recording</b> (bottom right) and pick an MP3, M4A or WAV of the song.</li>

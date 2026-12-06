@@ -11,13 +11,14 @@ function openPrint() {
   const box = (key, def, text) => { const c = h('input', { type: 'checkbox' }); c.checked = Prefs.get(key, def); return [c, h('label', { class: 'check' }, c, ' ', text)]; };
   const [lab, labRow] = box('printLabels', Prefs.get('labels', true), 'Fingering labels & bar notes');
   const [marks, marksRow] = box('printMarks', false, 'Highlight colours & sections');
+  const [ink, inkRow] = box('printInk', Prefs.get('ink', true), 'Drawings');
   const go = () => {
-    Prefs.set('printLabels', lab.checked); Prefs.set('printMarks', marks.checked);
-    Modal.close(); printSheet({ labels: lab.checked, marks: marks.checked });
+    Prefs.set('printLabels', lab.checked); Prefs.set('printMarks', marks.checked); Prefs.set('printInk', ink.checked);
+    Modal.close(); printSheet({ labels: lab.checked, marks: marks.checked, ink: ink.checked });
   };
   Modal.open([
     h('h3', {}, 'Print or save as PDF'),
-    h('div', { class: 'print-opts' }, labRow, marksRow),
+    h('div', { class: 'print-opts' }, labRow, marksRow, inkRow),
     h('p', { class: 'small muted' }, 'The browser’s print window opens next. For a PDF, choose “Save as PDF” as the printer.'),
     h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => Modal.close() }, 'Cancel'), h('button', { class: 'btn primary', onclick: go }, 'Print…')),
   ]);
@@ -33,6 +34,7 @@ async function renderSettled(start) {
 async function preparePrint(opts) {
   if (S.playing) S.api.pause(); cancelCountIn();
   if (S.fmode) setFingerMode(false, true);
+  if (Ink.on) setDrawMode(false);
   $('#printRoot')?.remove();
   const d = S.api.settings.display, core = S.api.settings.core;
   S.printSaved = { scale: d.scale, lazy: core.enableLazyLoading };
@@ -47,6 +49,7 @@ async function preparePrint(opts) {
   const parts = [...surf.children].filter(p => p.offsetHeight > 0).sort((a, b) => a.offsetTop - b.offsetTop);
   const skip = '.sel, .loopband, .float-bar, .fing-edit, .note-mark' + (opts.marks ? '' : ', .hl, .sec, .sec-tag');
   const marks = [...(ov?.children || [])].filter(el => !el.matches(skip));
+  const ink = opts.ink ? $('#at .ink') : null, atH = $('#at').offsetHeight;
   for (const p of parts) {
     const top = p.offsetTop, hgt = p.offsetHeight;
     const block = h('div', { class: 'print-block', style: `height:${hgt}px;width:${p.offsetWidth}px` });
@@ -55,7 +58,10 @@ async function preparePrint(opts) {
     block.append(h('div', { class: 'at-surface at', style: 'position:absolute;left:0;top:0;width:100%;height:100%' }, c));
     const bov = h('div', { class: 'ov', style: `--ls:${d.scale}` });
     for (const el of marks) { const y = el.offsetTop; if (y >= top && y < top + hgt) { const k = el.cloneNode(true); k.style.top = (y - top) + 'px'; bov.append(k); } }
-    block.append(bov); root.append(block);
+    block.append(bov);
+    // the drawings: one copy of the whole drawing layer per line, shifted up so this line's part shows
+    if (ink) { const k = ink.cloneNode(true); k.style.cssText = `position:absolute;left:0;top:${-top}px;width:100%;height:${atH}px;pointer-events:none`; block.append(k); }
+    root.append(block);
   }
   document.body.append(root);
   await endPrintLayout();

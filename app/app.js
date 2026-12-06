@@ -62,7 +62,7 @@ function wireApi() {
   const api = S.api;
   api.scoreLoaded.on(score => { S.score = score; });
   api.renderStarted.on(() => { $('#loading').hidden = false; });
-  api.postRenderFinished.on(() => { $('#loading').hidden = true; shrinkTimeSigs(); linkifyScore(); applyLoop(); drawOverlay(); S.renderSeq++; });
+  api.postRenderFinished.on(() => { $('#loading').hidden = true; shrinkTimeSigs(); linkifyScore(); applyLoop(); drawOverlay(); drawInk(); S.renderSeq++; });
   // alphaTab adds lines to the page lazily as you scroll: shrink their time signatures (and link web addresses) too
   let tsTimer = 0;
   new MutationObserver(muts => {
@@ -227,6 +227,7 @@ function fillTrackSelect() {
 }
 function closeSong() {
   if (S.fmode) setFingerMode(false, true);
+  setDrawMode(false);
   if (S.kind === 'pdf') Pdf.leave();
   else { cancelCountIn(); if (S.playing) S.api.stop(); }
   S.song = null; S.sel = null;
@@ -236,6 +237,7 @@ function closeSong() {
   document.title = 'notes-tab';
   const ts = $('#trackSelect'); ts.innerHTML = '<option>Track</option>'; ts.disabled = true;
   $('#btnMixer').disabled = true; $('#btnAudio').disabled = true; $('#btnFinger').disabled = true; $('#mixerPop').hidden = true;
+  $('#btnDraw').disabled = true; if (isFull()) setFullscreen(false);
   setReady(false); updateTime(0, 0);
   renderPanel(); renderSelection(); syncTransportUi();
 }
@@ -349,6 +351,8 @@ function syncViewUi() {
   const labels = Prefs.get('labels', true);
   $('#btnLabels').classList.toggle('on', labels); $('#btnLabels').textContent = labels ? 'On' : 'Off';
   $('#btnFollow').classList.toggle('on', follow); $('#btnFollow').textContent = follow ? 'On' : 'Off';
+  const ink = Prefs.get('ink', true);
+  $('#btnInk').classList.toggle('on', ink); $('#btnInk').textContent = ink ? 'On' : 'Off';
   const sp = Prefs.get('lineSpace', 0);
   $('#spaceLabel').textContent = sp ? '+' + sp : 'Normal';
   $('#spaceLess').disabled = sp <= 0; $('#spaceMore').disabled = sp >= SPACE_MAX;
@@ -379,7 +383,7 @@ function showHelp() {
     ['Practice', [['L', 'Loop on/off. With bars selected: loop those bars'], ['C', 'Count-in on/off (also before every loop repeat)'], ['M', 'Metronome on/off (also over a recording)']]],
     ['Bars & notes', [['N', 'Note on the selected bar'], ['Esc', 'Clear the selection']]],
     ['Fingering', [['G', 'Fingering: click a note, type a finger; each digit saves and jumps to the next note'], ['+', 'Right after a digit: also show the string and fret (1 ‑A4). Other text: type it, then Enter']]],
-    ['View & files', [['T', 'Staff: tab → both → notation'], ['J', 'Jianpu: off → added line → jianpu only'],['B', 'Play cursor: note → whole bar → off'], ['F', 'Follow cursor on/off'], ['Ctrl+P', 'Print or save as PDF'], ['Ctrl+O', 'Open a file'], ['?', 'Guide and shortcuts']]],
+    ['View & files', [['T', 'Staff: tab → both → notation'], ['J', 'Jianpu: off → added line → jianpu only'],['B', 'Play cursor: note → whole bar → off'], ['D', 'Drawing on/off (Ctrl+Z / Ctrl+Y: undo, redo)'], ['F', 'Follow cursor on/off'], ['Ctrl+P', 'Print or save as PDF'], ['Ctrl+O', 'Open a file'], ['?', 'Guide and shortcuts']]],
   ];
   const group = ([title, rows]) => h('div', {}, h('h4', {}, title),
     h('div', { class: 'keys' }, rows.flatMap(([k, d]) => [h('span', {}, h('kbd', {}, k)), h('span', {}, d)])));
@@ -970,6 +974,10 @@ function wireUi() {
   $('#btnMixer').onclick = e => { e.stopPropagation(); openMixer(); };
   $('#btnFinger').onclick = () => setFingerMode(!S.fmode);
   $('#btnLabels').onclick = toggleLabels;
+  $('#btnInk').onclick = toggleInkShown;
+  $('#btnDraw').onclick = () => setDrawMode(!Ink.on);
+  $('#btnFull').onclick = () => setFullscreen();
+  buildInkBar();
   let hoverRaf = 0;
   $('#at').addEventListener('mousemove', e => { cancelAnimationFrame(hoverRaf); hoverRaf = requestAnimationFrame(() => noteHover(e)); });
   $('#at').addEventListener('mouseleave', () => { cancelAnimationFrame(hoverRaf); Tip.hide(); });
@@ -1032,6 +1040,7 @@ function wireUi() {
     if (Modal.isOpen) { if (e.key === 'Escape') Modal.close(); return; }
     if (e.target.matches('input[type=text],input[type=search],textarea,select')) return;
     if (e.key === '?') { showHelp(); return; }
+    if (inkKey(e)) return;
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (S.kind === 'pdf' && S.song) { Pdf.key(e); return; }
     if (e.key === 't' || e.key === 'T') { cycleStaffMode(); return; }

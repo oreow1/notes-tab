@@ -200,6 +200,7 @@ function nextNoteKey(k, dir = 1) {
 }
 function setFingerMode(on, quiet = false) {
   if (on && (S.kind !== 'tab' || !S.score)) return;
+  if (on && Ink.on) setDrawMode(false);
   if (!on && S.fedit) { const inp = $('.fing-edit'); if (inp) commitFinger(inp.value); }
   S.fmode = on; S.fedit = null;
   document.body.classList.toggle('finger-mode', on);

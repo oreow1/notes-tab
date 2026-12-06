@@ -20,6 +20,7 @@
     </label>
     <button class="btn tab-ui" id="btnMixer" disabled title="Mute, solo and volume for each instrument">Mixer</button>
     <button class="btn toggle tab-ui" id="btnFinger" disabled title="Fingering: click a note and type a finger (G)">Fingering</button>
+    <button class="btn toggle" id="btnDraw" disabled title="Draw on the sheet with a pen, the mouse or a finger (D)">✎ Draw</button>
     <div class="pop-anchor">
       <button class="btn" id="btnView" title="Staff, jianpu, play cursor, zoom, light/dark, print, instrument sounds">View ▾</button>
       <div class="popover view-pop" id="viewPop" hidden>
@@ -29,6 +30,7 @@
         <div class="vrow tab-ui"><span>Default for new songs</span><div class="seg" id="staffDefSeg" title="What a song you haven't set a staff for starts with"><button data-staff="tab">Tab</button><button data-staff="both">Both</button><button data-staff="score">Notation</button></div></div>
         <div class="vrow tab-ui"><span>Play cursor</span><div class="seg" id="cursorSeg" title="What shows where it is playing: the note, the whole bar, or nothing (B switches)"><button data-cursor="note">Note</button><button data-cursor="bar">Bar</button><button data-cursor="off">Off</button></div></div>
         <div class="vrow tab-ui"><span>Labels &amp; bar notes</span><button class="btn toggle" id="btnLabels" title="Show fingering labels and bar notes under the bars">On</button></div>
+        <div class="vrow"><span>Drawings</span><button class="btn toggle" id="btnInk" title="Show or hide what you drew on the sheet">On</button></div>
         <div class="vrow"><span><span class="tabtxt">Follow cursor</span><span class="pdftxt">Follow recording</span></span><button class="btn toggle" id="btnFollow" title="Scroll the sheet along with playback (F)">On</button></div>
         <h4 class="vhead">Size &amp; look</h4>
         <div class="vrow"><span>Zoom</span><span class="zoom"><button class="btn icon" id="zoomOut" title="Smaller">−</button><span id="zoomLabel">115%</span><button class="btn icon" id="zoomIn" title="Bigger">+</button></span></div>
@@ -43,6 +45,7 @@
       </div>
     </div>
     <button class="btn" id="btnPanel" title="Show or hide the sections and notes panel">Panel</button>
+    <button class="btn icon" id="btnFull" title="Fullscreen: just the sheet, with the drawing tools at the side (Esc leaves)">⛶</button>
     <button class="btn icon" id="btnHelp" title="Guide and keyboard shortcuts (?)">?</button>
     <button class="btn primary" id="btnOpen" title="Open a Guitar Pro, MusicXML or PDF file">Open file</button>
     <input type="file" id="sfInput" hidden accept=".sf2,.sf3">
@@ -174,6 +177,7 @@
 <script src="app/print.js"></script>
 <script src="app/pdf.js"></script>
 <script src="app/guide.js"></script>
+<script src="app/draw.js"></script>
 <script src="app/boot.js"></script>
 </body>
 </html>

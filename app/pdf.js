@@ -771,6 +771,7 @@ const Pdf = (() => {
       if (b && P.pages[b.page]) P.pages[b.page].ov.append(toolbar(P.pages[b.page], b, true)); else P.sel = null;
     }
     if (P.curLine && !P.setup) setBand(P.curLine);
+    drawInk();
   }
   function drawSetup() {
     const f = rec().follow;
@@ -1030,6 +1031,7 @@ const Pdf = (() => {
       ['M', 'Metronome tempo and beats'], ['N', 'Note on the selected area'],
       ['Delete', 'Remove the selected highlight'], ['Esc', 'Clear the selection'],
       ['F', 'Follow the recording on/off'], ['T', 'Tap a line or page (while setting up Follow)'],
+      ['D', 'Drawing on/off (Ctrl+Z / Ctrl+Y: undo, redo)'],
       ['Ctrl+O', 'Open a file'], ['?', 'Guide and shortcuts'],
     ];
     openHelp([

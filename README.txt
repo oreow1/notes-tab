@@ -36,6 +36,14 @@ PRACTICE
   Play cursor (View, or B): Note shows a moving line on the note being played (with a faint tint on
     its bar), Bar shows only the tint on the bar being played, Off shows nothing. Kept per song.
   Bar notes show under their bar in handwriting; click one to edit it.
+  DRAWING (D, or "✎ Draw" in the top bar): draw on the sheet with a stylus or the mouse. Tools on the left:
+    pen (follows pen pressure), highlighter, eraser (touch a drawing to remove it; the pen's eraser end works
+    too), colour and width, undo / redo (Ctrl+Z / Ctrl+Y), clear. A finger scrolls, so a resting palm leaves
+    no marks; tap the hand button to draw with a finger. The tools slide away after a few seconds without
+    drawing: tap the small tab at the left edge to bring them back. Drawings stay with their bar (or PDF
+    page) when you zoom, are saved with the song, and can be hidden (View -> Drawings) or left out of a print.
+  FULLSCREEN (⛶ in the top bar): just the sheet, with the side bar for drawing, play / pause and leaving
+    fullscreen (or Esc).
   In the Notation and Both views, hover over a note to see its string and fret.
   Print or save as PDF: View -> Print... (or Ctrl+P). Choose whether to include the fingering labels
     and bar notes, and the highlight colours and sections. For a PDF, pick "Save as PDF" as the printer.
