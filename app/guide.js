@@ -83,7 +83,8 @@ const GUIDE = [
     <p class="g-tip">To fix one label, just click it, also outside fingering mode: type the new finger and it saves. <kbd>Esc</kbd> keeps it as it was, <kbd>Del</kbd> removes it.</p>
     <p class="g-tip"><kbd>Ctrl+Z</kbd> undoes the last change to labels, bar notes, sections and highlights, and <kbd>Ctrl+Y</kbd> redoes it, until you open another song. (While drawing, they undo and redo drawings.)</p>
     <p class="g-tip">Piano: labels go under the staff the note is on (right hand under the top staff, left hand under the bottom one). On a chord, each digit moves up to the next note, low to high, so 1 3 5 labels a C‑E‑G chord; the labels stack with the top note's on top.</p>
-    <p class="g-tip">When you finish a bar, other bars with exactly the same notes are offered: press <b>Copy labels</b> to label them too.</p>`],
+    <p class="g-tip">When you finish a bar, other bars with exactly the same notes are offered: press <b>Copy labels</b> to label them too.</p>
+    <p class="g-tip">Erhu (a part named erhu, or already labelled in Chinese): <kbd>1</kbd>–<kbd>4</kbd> type 一 二 三 四 and <kbd>0</kbd> the open string. <kbd>N</kbd> or <kbd>W</kbd> first puts 内 or 外 on the finger you type next (<kbd>N</kbd> <kbd>3</kbd> → 内三). <kbd>L</kbd> marks 拉 (down-bow ⊓) and <kbd>T</kbd> 推 (up-bow V) on the note, into the score; press it again to take it off. Labels on erhu, violin, voice and flute sit above the staff, over the bowing marks; Chinese labels use a brush font (KaiTi).</p>`],
 
   ['edit', 'Fix notes in the score', `
     <ol>
@@ -91,10 +92,11 @@ const GUIDE = [
       <li><b>Note</b>: pick the new note (jianpu digits when jianpu is on, else note names in the song's key). <b>·↑</b> <b>·↓</b> move it an octave, <b>♯</b> <b>♭</b> a semitone. <b>0</b> makes it a rest.</li>
       <li><b>Length</b>: whole, half, quarter, eighth or sixteenth; <b>·</b> adds a dot. The bar stays full: a longer note takes its time from the notes after it (two eighths become one quarter in two clicks), a shorter one leaves a rest. <b>⌒</b> ties it to the note before (same pitch, held on); click it again to untie. Changing a tied note's pitch changes the held note too.</li>
       <li><b>+ Before</b> / <b>+ After</b> add a note next to it; <b>Delete</b> turns it into a rest so the bar keeps its length (on a rest, <b>Remove rest</b> takes it out). <b>+ Chord</b> adds a second note on the same beat (a third above; then pick its note). If a bar no longer adds up, the palette says so.</li>
+      <li><b>Marks</b>: <b>pp</b>–<b>ff</b> set the dynamic from that note on (and change the playback volume); <b>cresc</b> / <b>dim</b> draw a hairpin; <b>⌒ Slur</b> slurs notes together; <b>拉 ⊓</b> / <b>推 V</b> bowing; <b>stacc.</b>, <b>&gt;</b> accent, <b>ten.</b>, <b>vib.</b>, <b>slide</b> (a shift into the next note), <b>ferm.</b> and <b>Words…</b> (text over the staff, like 回忆地). For a slur or hairpin over several notes, click the first one, then <kbd>Shift</kbd>+click the last. Pressing a mark that is on takes it off.</li>
       <li><b>▶ Bar</b> plays the whole bar once, so you can hear your changes in context.</li>
       <li>Keys: <kbd>1</kbd>–<kbd>7</kbd> and <kbd>0</kbd> (rest) change the note and go on to the next one, so typing <kbd>3</kbd> <kbd>5</kbd> <kbd>6</kbd> fixes three notes in a row; <kbd>←</kbd> <kbd>→</kbd> next note, <kbd>↑</kbd> <kbd>↓</kbd> octave, <kbd>Del</kbd>. <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> undo and redo. <b>Edit</b> or <kbd>E</kbd> again when you're done.</li>
     </ol>
-    <p class="g-tip">Changes are saved with the song and you hear each changed note. Fingering labels move along with their notes. The file you opened is kept: <b>Go back to the original file</b> in the right panel undoes all changes.</p>`],
+    <p class="g-tip">Changes are saved with the song and you hear each changed note. Fingering labels move along with their notes, and slurs stay. The file you opened is kept: <b>Go back to the original file</b> in the right panel undoes all changes.</p>`],
 
   ['draw', 'Draw on the sheet', `
     <ol>

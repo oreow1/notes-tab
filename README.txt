@@ -75,11 +75,15 @@ FIX NOTES IN THE SCORE
     click again to untie. Changing a tied note's pitch changes the held note too.
   + Before / + After add a note next to it; + Chord adds a second note on the same beat. Delete turns a note into a rest (the bar keeps its length);
     on a rest, "Remove rest" takes it out. If a bar no longer adds up, the palette says so.
+  Marks: pp-ff set the dynamic from that note on (also the playback volume); cresc / dim hairpins; ⌒ Slur;
+    拉 ⊓ / 推 V bowing; stacc., > accent, ten., vib., slide (a shift into the next note), ferm., and
+    Words... (text over the staff, like 回忆地). For a slur or hairpin over several notes, click the first
+    one, then Shift+click the last. Pressing a mark that is on takes it off.
   ▶ Bar plays the whole bar once to hear your changes.
   Keys: 1-7, 0 (rest) change the note and go on to the next one (type 3 5 6 to fix three notes);
     Left / Right next note, Up / Down octave, Del. Ctrl+Z / Ctrl+Y undo / redo. E to finish.
   Changes are saved with the song (as a Guitar Pro file); you hear each changed note, and fingering labels
-  move with their notes. The file you opened is kept: "Go back to the original file" (right panel)
+  move with their notes; slurs stay. The file you opened is kept: "Go back to the original file" (right panel)
   undoes all changes.
 
 FINGERING LABELS
@@ -96,6 +100,10 @@ FINGERING LABELS
   another song; while drawing they undo drawings).
   When you finish a bar, bars with exactly the same notes are offered: "Same notes in bars 40, 63"
   -> Copy labels (or ignore it). Labels are kept per song and track.
+  ERHU (a part named erhu, or already labelled in Chinese): 1-4 type 一 二 三 四, 0 the open string.
+  N or W first puts 内 or 外 on the next finger (N 3 -> 内三). L marks 拉 (down-bow), T 推 (up-bow), into
+  the score (again: off). On erhu, violin, voice and flute the labels sit above the staff, over the bowing
+  marks; Chinese labels use a brush font (KaiTi).
   PIANO: labels go under the staff the note is on (right hand under the top staff, left hand under the
   bottom one). On a chord each digit moves up to the next note, low to high: 1 3 5 labels C-E-G.
   A chord's labels stack, with the top note's label on top.

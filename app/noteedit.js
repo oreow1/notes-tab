@@ -11,15 +11,15 @@ const LETTERS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', '
 const LENGTHS = [[1, '𝅝', '1', 'Whole'], [2, '𝅗𝅥', '½', 'Half'], [4, '♩', '¼', 'Quarter'], [8, '♪', '⅛', 'Eighth'], [16, '𝅘𝅥𝅯', '1/16', 'Sixteenth']];
 const EditHist = { songId: null, undo: [], redo: [] };
 /* An undo step: the song file (and the original it came from), its labels, and the picked note. */
-const editSnap = rec => ({ file: rec.file, fileOrig: rec.fileOrig, pitched: rec.pitched, look: rec.look, fingers: JSON.stringify(rec.fingers), sel: S.nsel ? { ...S.nsel } : null });
+const editSnap = rec => ({ file: rec.file, fileOrig: rec.fileOrig, pitched: rec.pitched, look: rec.look, keep: rec.keep, fingers: JSON.stringify(rec.fingers), sel: S.nsel ? { ...S.nsel } : null });
 function editRestoreSnap(rec, st) {
   rec.file = st.file; rec.fingers = JSON.parse(st.fingers); S.nsel = st.sel;
-  if (st.fileOrig) { rec.fileOrig = st.fileOrig; rec.pitched = st.pitched; rec.look = st.look; } else { delete rec.fileOrig; delete rec.pitched; delete rec.look; }
+  if (st.fileOrig) { rec.fileOrig = st.fileOrig; rec.pitched = st.pitched; rec.look = st.look; rec.keep = st.keep; } else { delete rec.fileOrig; delete rec.pitched; delete rec.look; delete rec.keep; }
 }
 
 /* The selected note: where it is in the score, and which note of a chord (pitch; null on a rest). */
-function selBeat() {
-  const k = S.nsel; if (!k || !S.score) return null;
+function selBeat(k = S.nsel) {
+  if (!k || !S.score) return null;
   const v = S.score.tracks[k.track]?.staves[k.staff]?.bars[k.bar]?.voices[k.voice];
   return v?.beats[k.beat] || null;
 }
@@ -30,6 +30,7 @@ function selNote(beat = selBeat()) {
 function selectBeat(beat, note = null) {
   const v = beat.voice, bar = v.bar;
   S.nsel = { track: bar.staff.track.index, staff: bar.staff.index, bar: bar.index, voice: v.index, beat: beat.index, pitch: note ? note.realValue : null };
+  S.nselTo = null;
 }
 
 /* Do of the key at a bar (jianpu 1), as a pitch class. Minor keys use their relative major, like the "1 = G" line. */
@@ -140,9 +141,34 @@ function applyFileLook(score, look) {
   for (const m of score.masterBars) { if (m.isAnacrusis) m.U = NaN; else { if (m.customBarNumber !== undefined) n = m.customBarNumber; m.U = n++; } }
   return score;
 }
-/* Run one change on the score, save it, and show it again. Returns true if it was made. */
-function editScore(change, labels = null) {
-  const rec = S.song, beat = selBeat(); if (!rec || !beat) return;
+/* Slurs and slides: a Guitar Pro 7 file has no slurs (and loses some slides), so they are kept beside it in rec.keep,
+   read from the score as it is after each change (so they move with the notes) and put back when the file is read. */
+function keptMarks(score) {
+  const live = n => { const b = n?.beat, v = b?.voice; return !!v && v.beats[b.index] === b && b.notes.includes(n); };
+  const at = n => { const b = n.beat, v = b.voice, bar = v.bar; return [bar.staff.track.index, bar.staff.index, bar.index, v.index, b.index, b.notes.indexOf(n)]; };
+  const out = [];
+  for (const t of score.tracks) for (const st of t.staves) for (const bar of st.bars) for (const v of bar.voices) for (const b of v.beats) for (const n of b.notes) {
+    if (n.slurDestination && live(n.slurDestination)) out.push({ k: 'slur', at: at(n), to: at(n.slurDestination) });
+    // a slide to another note needs that note (the player reads its pitch); a slide without one is dropped
+    if (n.slideOutType && (!n.slideTarget || live(n.slideTarget))) out.push({ k: 'out', at: at(n), v: n.slideOutType, to: n.slideTarget ? at(n.slideTarget) : null });
+    if (n.slideInType) out.push({ k: 'in', at: at(n), v: n.slideInType });
+  }
+  return out;
+}
+function applyKeptMarks(score, list) {
+  const find = a => score.tracks[a[0]]?.staves[a[1]]?.bars[a[2]]?.voices[a[3]]?.beats[a[4]]?.notes[a[5]] || null;
+  for (const m of list || []) {
+    const n = find(m.at); if (!n) continue;
+    if (m.k === 'slur') { const d = find(m.to); if (d && d !== n) { n.slurDestination = d; d.slurOrigin = n; d.isSlurDestination = true; } }
+    else if (m.k === 'out') { const d = m.to ? find(m.to) : null; if (!d && (m.to || m.v === 1 || m.v === 2)) continue; /* shift and legato slides go to a note */ n.slideOutType = m.v; if (d) { n.slideTarget = d; d.slideOrigin = n; } }
+    else if (m.k === 'in') n.slideInType = m.v;
+  }
+  return score;
+}
+/* Run one change on the score, save it, and show it again. Returns true if it was made.
+   at: the note to change (Fingering mode's label box), else the note picked in Edit. */
+function editScore(change, labels = null, at = null) {
+  const rec = S.song, beat = selBeat(at || S.nsel); if (!rec || !beat) return;
   if (EditHist.songId !== rec.id) Object.assign(EditHist, { songId: rec.id, undo: [], redo: [] });
   const before = editSnap(rec);
   let ok;
@@ -154,6 +180,7 @@ function editScore(change, labels = null) {
   catch (e) { console.error(e); toast('The change could not be saved: ' + e.message, true); reloadScore(rec.file); return; }
   EditHist.undo.push(before); if (EditHist.undo.length > 100) EditHist.undo.shift(); EditHist.redo = [];
   if (!rec.fileOrig) { rec.fileOrig = rec.file; rec.pitched = pitchedTracks(S.score); rec.look = fileLook(S.score); } // the file you opened, to go back to
+  rec.keep = keptMarks(S.score);
   rec.file = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   saveSong(); renderSelection(); // the panel offers to go back to the original from the first change on
   reloadScore(rec.file, true);
@@ -165,7 +192,7 @@ function reloadScore(file, play = false) {
   let sc;
   try { sc = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(file), api.settings); }
   catch (e) { toast('The song could not be read again: ' + e.message, true); return; }
-  if (S.song.fileOrig) { unstringTracks(sc, S.song.pitched); applyFileLook(sc, S.song.look); }
+  if (S.song.fileOrig) { unstringTracks(sc, S.song.pitched); applyFileLook(sc, S.song.look); applyKeptMarks(sc, S.song.keep); }
   if (S.playing) api.stop();
   const bt = S.score?.backingTrack, top = $('#sheetScroll').scrollTop;
   if (bt) sc.backingTrack = bt;
@@ -280,7 +307,7 @@ function fixTies(voice) {
   voice.beats.forEach((b, i) => { if (i) for (const n of b.notes) if (n.isTieDestination && !voice.beats[i - 1].notes.some(m => m.realValue === n.realValue)) n.isTieDestination = false; });
 }
 function setLength(dur, dots) {
-  const k = S.nsel; let map = null;
+  const k = S.nsel; let map = null; S.nselTo = null; // beats move: the run starts over
   editScore(beat => {
     if (beat.duration === dur && beat.dots === dots) return false;
     const v = beat.voice, bar = v.bar, before = [...v.beats];
@@ -314,7 +341,7 @@ function setLength(dur, dots) {
 function editLength(dur) { const b = selBeat(); if (b) setLength(dur, b.dots); }
 function editDot() { const b = selBeat(); if (b) setLength(b.duration, b.dots ? 0 : 1); }
 function editAdd(after) {
-  const k = S.nsel;
+  const k = S.nsel; S.nselTo = null; // beats move: the run starts over
   editScore(beat => {
     const v = beat.voice, idx = beat.index + (after ? 1 : 0), nb = new alphaTab.model.Beat();
     nb.duration = beat.duration; nb.dots = beat.dots;
@@ -326,13 +353,12 @@ function editAdd(after) {
 }
 /* Delete: a note becomes a rest (the bar keeps its length); Delete on a rest takes it out of the bar. */
 function editDelete() {
-  const k = S.nsel;
+  const k = S.nsel; S.nselTo = null; // beats move: the run starts over
   const beat = selBeat(); if (!beat) return;
   const note = selNote(beat);
   if (note) {
-    const p = note.realValue, str = note.string;
-    editScore(b => { b.removeNote(selNote(b)); k.pitch = b.notes[0]?.realValue ?? null; },
-      f => !(f.beat === k.beat && (f.pitch === p || (f.pitch == null && f.string === str))));
+    const gone = new Set(S.song.fingers.filter(f => f.track === k.track && beatOf(f) === beat && noteOf(beat, f) === note));
+    editScore(b => { b.removeNote(selNote(b)); k.pitch = b.notes[0]?.realValue ?? null; }, f => !gone.has(f));
     return;
   }
   if (beat.voice.beats.length <= 1) { toast('A bar needs at least one beat: this rest stays.'); return; }
@@ -356,9 +382,101 @@ async function editRestoreOriginal() {
   if (!await confirmBox('Go back to the original file?', 'All note changes are undone and the score is read again from the file you opened. Labels, bar notes and the recording stay.', 'Go back')) return;
   if (EditHist.songId !== rec.id) Object.assign(EditHist, { songId: rec.id, undo: [], redo: [] });
   EditHist.undo.push(editSnap(rec)); EditHist.redo = [];
-  rec.file = rec.fileOrig; delete rec.fileOrig; delete rec.pitched; delete rec.look; S.nsel = null;
+  rec.file = rec.fileOrig; delete rec.fileOrig; delete rec.pitched; delete rec.look; delete rec.keep; S.nsel = null;
   saveSong(); reloadScore(rec.file); renderSelection();
   toast('Back to the original file. Ctrl+Z brings your changes back.');
+}
+
+/* ---- marks: dynamics, hairpins, slurs, bowing, articulations, words. They go into the score like the file's own
+   marks (drawn on the staff, and dynamics change the playback volume). ---- */
+const DYNS = [['pp', 1], ['p', 2], ['mp', 3], ['mf', 4], ['f', 5], ['ff', 6]]; // alphaTab DynamicValue
+/* The picked run: from the picked note to the one Shift+clicked (either way, also into other bars), else that note. */
+function selRun(beat) {
+  const to = S.nselTo && selBeat(S.nselTo); if (!to || to === beat) return [beat];
+  const fwd = [beat]; for (let b = beat.nextBeat; b && fwd.length < 500; b = b.nextBeat) { fwd.push(b); if (b === to) return fwd; }
+  const back = [beat]; for (let b = beat.previousBeat; b && back.length < 500; b = b.previousBeat) { back.unshift(b); if (b === to) return back; }
+  return [beat];
+}
+/* A dynamic from this note on, up to the next one written (pressing the one written here takes it off again). */
+function editDynamic(v) {
+  editScore(beat => {
+    const prev = beat.previousBeat ? beat.previousBeat.dynamics : null, old = beat.dynamics;
+    const nv = old === v && prev != null && prev !== v ? prev : v;
+    if (nv === old && !!beat.showDynamics === (prev == null || nv !== prev)) return false; // nothing would change
+    let b = beat;
+    for (; b; b = b.nextBeat) { if (b !== beat && b.dynamics !== old) break; b.dynamics = nv; for (const n of b.notes) n.dynamics = nv; }
+    beat.showDynamics = prev == null || nv !== prev;
+    if (b) b.showDynamics = b.dynamics !== nv; // the next one written: still a change?
+  });
+}
+/* Crescendo / diminuendo hairpin over the picked run (again on the same run: off). */
+function editHairpin(type) {
+  const CT = alphaTab.model.CrescendoType;
+  editScore(beat => { const run = selRun(beat), off = run.every(b => b.crescendo === type); for (const b of run) b.crescendo = off ? CT.None : type; });
+}
+/* Bowing: 拉 down-bow ⊓ or 推 up-bow V on the picked note(s). */
+function editBow(stroke) {
+  const PS = alphaTab.model.PickStroke;
+  editScore(beat => { const run = selRun(beat).filter(b => b.notes.length), off = run.every(b => b.pickStroke === stroke); for (const b of run) b.pickStroke = off ? PS.None : stroke; });
+}
+/* Slur from the picked note to the Shift+clicked one; on a slurred note, Slur takes its slur off. */
+function editSlur() {
+  editScore(beat => {
+    const note = selNote(beat); if (!note) { toast('Pick a note first (this is a rest).'); return false; }
+    const unlink = o => { const d = o.slurDestination; o.slurDestination = null; if (d) { d.slurOrigin = null; d.isSlurDestination = false; } };
+    if (!S.nselTo || selBeat(S.nselTo) === beat) {
+      if (note.slurDestination) { unlink(note); return; }
+      if (note.slurOrigin) { unlink(note.slurOrigin); return; }
+      toast('Shift+click the last note of the slur, then press Slur.'); return false;
+    }
+    const run = selRun(beat).filter(b => b.notes.length);
+    if (run.length < 2) { toast('A slur needs at least two notes: Shift+click the last one.'); return false; }
+    const top = b => b === beat ? note : b.notes.reduce((a, n) => n.realValue > a.realValue ? n : a);
+    const a = top(run[0]), d = top(run[run.length - 1]);
+    if (a.slurDestination) unlink(a);
+    if (d.slurOrigin) unlink(d.slurOrigin);
+    a.slurDestination = d; d.slurOrigin = a; d.isSlurDestination = true;
+  });
+}
+/* Staccato, accent, tenuto, vibrato on the picked note (or every note of the run); again: off. */
+function editNoteMark(has, set) {
+  editScore(beat => {
+    const run = selRun(beat), notes = run.length > 1 ? run.flatMap(b => b.notes) : [selNote(beat)].filter(Boolean);
+    if (!notes.length) { toast('Pick a note first (this is a rest).'); return false; }
+    const off = notes.every(has); notes.forEach(n => set(n, !off));
+  });
+}
+const AT = () => alphaTab.model.AccentuationType;
+const editStaccato = () => editNoteMark(n => n.isStaccato, (n, on) => { n.isStaccato = on; });
+const editAccent = () => editNoteMark(n => n.accentuated === AT().Normal, (n, on) => { n.accentuated = on ? AT().Normal : AT().None; });
+const editTenuto = () => editNoteMark(n => n.accentuated === AT().Tenuto, (n, on) => { n.accentuated = on ? AT().Tenuto : AT().None; });
+const editVibrato = () => editNoteMark(n => n.vibrato > 0, (n, on) => { n.vibrato = on ? alphaTab.model.VibratoType.Slight : alphaTab.model.VibratoType.None; });
+/* A fermata over the picked beat. */
+function editFermata() {
+  editScore(beat => {
+    const mb = beat.voice.bar.masterBar, at = beat.playbackStart;
+    if (mb.fermata?.has(at)) { mb.fermata.delete(at); return; }
+    const f = new alphaTab.model.Fermata(); f.type = alphaTab.model.FermataType.Medium;
+    mb.addFermata(at, f);
+  });
+}
+/* A slide from the picked note into the next note (a shift on erhu). */
+function editSlide() {
+  editScore(beat => {
+    const note = selNote(beat); if (!note) { toast('Pick a note first (this is a rest).'); return false; }
+    const SO = alphaTab.model.SlideOutType;
+    if (note.slideOutType) { if (note.slideTarget) note.slideTarget.slideOrigin = null; note.slideTarget = null; note.slideOutType = SO.None; return; }
+    const t = beat.nextBeat?.notes.reduce((a, n) => !a || Math.abs(n.realValue - note.realValue) < Math.abs(a.realValue - note.realValue) ? n : a, null);
+    if (!t) { toast('A slide needs a note right after it.'); return false; }
+    note.slideOutType = SO.Shift; note.slideTarget = t; t.slideOrigin = note;
+  });
+}
+/* Words over the staff at the picked note (回忆地, rit., a tempo ...). */
+async function editWords() {
+  const beat = selBeat(); if (!beat) return;
+  const v = await askText({ title: 'Words over the staff', label: 'For example 回忆地, rit. or a tempo', value: beat.text || '', okText: 'Save', deleteText: beat.text ? 'Remove' : null });
+  if (v == null) return;
+  editScore(b => { const t = v === '\u0000delete' ? '' : v.trim(); if ((b.text || '') === t) return false; b.text = t || null; });
 }
 
 /* ---- edit mode ---- */
@@ -367,7 +485,7 @@ function setEditMode(on) {
   if (on && S.score.tracks[S.trackIdx]?.staves[0]?.isPercussion) { toast('Drum parts can’t be edited here. Pick another part first.'); return; }
   if (on && S.fmode) setFingerMode(false);
   if (on && Ink.on) setDrawMode(false);
-  S.emode = on; S.nsel = null;
+  S.emode = on; S.nsel = null; S.nselTo = null;
   if (on && S.sel) S.sel = null; // a bar picked before is not part of editing (the loop stays)
   document.body.classList.toggle('edit-mode', on);
   $('#btnEdit').classList.toggle('on', on);
@@ -381,6 +499,11 @@ function editClick(e) {
   const beat = beatAtPos(bl, x, y);
   if (!beat || beat.voice.bar.staff.track.index !== S.trackIdx) { S.nsel = null; drawOverlay(); return; }
   const note = beat.notes.length ? bl.getNoteAtPos(beat, x, y) || beat.notes[0] : null;
+  const k = S.nsel, v = beat.voice;
+  if (e.shiftKey && k && k.staff === v.bar.staff.index && k.voice === v.index) { // the end of a run, for slurs and hairpins
+    S.nselTo = { track: k.track, staff: k.staff, bar: v.bar.index, voice: v.index, beat: beat.index };
+    drawOverlay(); return;
+  }
   selectBeat(beat, note);
   drawOverlay();
 }
@@ -409,7 +532,7 @@ function editKey(e) {
     return true;
   }
   if (k === 'ArrowUp' || k === 'ArrowDown') { editShift(k === 'ArrowUp' ? 12 : -12); return true; }
-  if (k === 'Escape') { S.nsel = null; drawOverlay(); return true; }
+  if (k === 'Escape') { if (S.nselTo) S.nselTo = null; else S.nsel = null; drawOverlay(); return true; }
   return false;
 }
 /* The ring around the picked note and the palette right above it (drawn with the rest of the overlay). */
@@ -418,6 +541,8 @@ function drawNotePalette(ov) {
   const bl = S.api.boundsLookup, note = selNote(beat);
   const b = note ? noteBounds(beat, note) : bl.findBeat(beat)?.visualBounds; if (!b) return;
   const ring = h('div', { class: 'fing-ring' }); placeRing(ring, b, 4); ov.append(ring);
+  const run = selRun(beat);
+  if (run.length > 1) for (const rb of run) { const vb = bl.findBeat(rb)?.visualBounds; if (vb && rb !== beat) { const r = h('div', { class: 'fing-ring run' }); placeRing(r, vb, 1); ov.append(r); } }
   const k = S.nsel, jp = jianpuMode() !== 'off', t = tonicAt(k.bar);
   const cur = note ? degreeOf(note.realValue, k.bar) : null;
   const btn = (label, title, fn, on = false, cls = '') => {
@@ -438,6 +563,23 @@ function drawNotePalette(ov) {
       ...LENGTHS.map(([d, sym, frac, name]) => btn([sym, h('small', {}, frac)], name, () => editLength(d), beat.duration === d, 'np-len')),
       btn('·', 'Dotted (half as long again)', editDot, beat.dots > 0),
       btn('⌒', note?.isTieDestination ? 'Tied to the note before (held, not played again): click to untie' : 'Tie it to the same note right before (held, not played again)', editTie, !!note?.isTieDestination)),
+    h('div', { class: 'np-row' }, h('span', { class: 'np-cap' }, run.length > 1 ? `Marks · ${run.length} notes` : 'Marks'),
+      ...DYNS.map(([name, v]) => btn(name, `Dynamic ${name} from here on (again: off)`, () => editDynamic(v), beat.dynamics === v && !!beat.showDynamics, 'np-dyn')),
+      h('span', { class: 'np-gap' }),
+      btn('cresc', 'Crescendo hairpin over the picked notes (Shift+click the last one first)', () => editHairpin(alphaTab.model.CrescendoType.Crescendo), beat.crescendo === alphaTab.model.CrescendoType.Crescendo),
+      btn('dim', 'Diminuendo hairpin over the picked notes (Shift+click the last one first)', () => editHairpin(alphaTab.model.CrescendoType.Decrescendo), beat.crescendo === alphaTab.model.CrescendoType.Decrescendo),
+      btn('⌒ Slur', note?.slurDestination || note?.slurOrigin ? 'Take the slur off this note' : 'Slur to the note you Shift+click', editSlur, !!(note?.slurDestination || note?.slurOrigin))),
+    h('div', { class: 'np-row' },
+      btn('拉 ⊓', '拉 down-bow', () => editBow(alphaTab.model.PickStroke.Down), beat.pickStroke === alphaTab.model.PickStroke.Down),
+      btn('推 V', '推 up-bow', () => editBow(alphaTab.model.PickStroke.Up), beat.pickStroke === alphaTab.model.PickStroke.Up),
+      h('span', { class: 'np-gap' }),
+      btn('stacc.', 'Staccato', editStaccato, !!note?.isStaccato),
+      btn('>', 'Accent', editAccent, note?.accentuated === alphaTab.model.AccentuationType.Normal),
+      btn('ten.', 'Tenuto', editTenuto, note?.accentuated === alphaTab.model.AccentuationType.Tenuto),
+      btn('vib.', 'Vibrato', editVibrato, note?.vibrato > 0),
+      btn('slide', 'Slide into the next note (a shift)', editSlide, !!note?.slideOutType),
+      btn('ferm.', 'Fermata over this note', editFermata, !!beat.voice.bar.masterBar.fermata?.has(beat.playbackStart)),
+      btn('Words…', beat.text ? `Words here: ${beat.text}` : 'Words over the staff here (回忆地, rit. …)', editWords, !!beat.text)),
     h('div', { class: 'np-row' },
       btn('+ Before', 'Add a note before this one (the bar gets longer)', () => editAdd(false)),
       btn('+ After', 'Add a note after this one (the bar gets longer)', () => editAdd(true)),
@@ -446,7 +588,7 @@ function drawNotePalette(ov) {
       h('span', { class: 'np-gap' }),
       btn('▶ Bar', 'Play just this bar', playEditBar),
       btn('↶', 'Undo (Ctrl+Z)', () => editUndo()), btn('✕', 'Close (Esc)', () => { S.nsel = null; drawOverlay(); })));
-  pal.append(h('div', { class: 'np-hint' }, 'Keys: 1–7 the note, then on to the next · 0 rest · ← → move · ↑ ↓ octave · Del · Esc'));
+  pal.append(h('div', { class: 'np-hint' }, 'Keys: 1–7 the note, then on to the next · 0 rest · ← → move · ↑ ↓ octave · Del · Esc · Shift+click picks a run for slurs and hairpins'));
   // a bar that no longer adds up to its time signature says so (in beats of the time signature)
   const mb = beat.voice.bar.masterBar, want = mb.calculateDuration(), have = beat.voice.beats.reduce((t, x) => t + (x.playbackDuration || 0), 0);
   if (want > 0 && Math.abs(have - want) > 1) {

@@ -36,7 +36,7 @@ function stringName(note) {
 /* "1" shows the finger; "1+" also shows the string and fret, e.g. 1 -A4. Short text is drawn large and bold. */
 function fingerContent(text, note) {
   const add = /\+$/.test(text), base = add ? text.slice(0, -1).trim() : text;
-  const out = [h('span', { class: base.length <= 2 ? 'fn' : 'ft' }, base)];
+  const out = [h('span', { class: (base.length <= 2 ? 'fn' : 'ft') + (/[㐀-鿿]/.test(base) || (/^\d$/.test(base) && labelsAboveStaff()) ? ' zh' : '') }, base)];
   if (add && note && !note.isPercussion) {
     if (note.string > 0) out.push(h('span', { class: 'sf' }, `-${stringName(note)}${note.fret}`));
     else if (note.realValue >= 0) out.push(h('span', { class: 'sf' }, noteName(note))); // piano, erhu ...: "1 C5"
@@ -46,12 +46,17 @@ function fingerContent(text, note) {
 /* Where labels go on each line: under the staff their note is on. The bottom staff's labels sit under the lowest
    thing drawn on the line (lyrics, jianpu ...); an upper staff's (piano's right hand) sit right under its top staff
    line (above its own jianpu line, if shown), where alphaTab adds the room for them, see upperLabelSpace. */
+/* Erhu, violin, voice, flute (one staff, no strings in the file): labels go above the staff, over the bowing marks,
+   as fingerings are written for these. Guitar, bass and piano keep them under the line. */
+const labelsAboveStaff = () => lastStaff() === 0 && fingerKind() === 'notes';
 function labelBottoms(bl) {
   const out = new Map(), nStaves = S.score?.tracks[S.trackIdx]?.staves.length || 1;
+  const above = labelsAboveStaff(), stack = above ? Math.max(1, labelStack(0)) : 0;
   for (const sys of bl.staffSystems) {
-    let all = 0; const staff = new Map();
+    let all = 0, top = null; const staff = new Map();
     for (const mb of sys.bars) {
       all = Math.max(all, mb.visualBounds.y + mb.visualBounds.h);
+      if (above && (top == null || mb.visualBounds.y < top)) top = mb.visualBounds.y; // the top of the line, over the bowing marks and words
       for (const bb of mb.bars || []) {
         const st = bb.bar?.staff; if (!st || st.track.index !== S.trackIdx) continue;
         const prev = staff.get(st.index); // a staff with jianpu has two staff lines; keep the top one
@@ -59,7 +64,9 @@ function labelBottoms(bl) {
           staff.set(st.index, { top: bb.visualBounds.y, bottom: bb.visualBounds.y + bb.visualBounds.h });
       }
     }
-    out.set(sys, s => s >= nStaves - 1 ? all : staff.get(s)?.bottom ?? all);
+    const fn = s => s >= nStaves - 1 ? all : staff.get(s)?.bottom ?? all;
+    if (above && top != null) { fn.labelTop = top; fn.stack = stack; }
+    out.set(sys, fn);
   }
   return out;
 }
@@ -70,7 +77,8 @@ function labelRowsOf(keys) {
     const beat = beatOf(k); if (!beat) continue;
     const g = `${k.staff ?? 0}/${k.bar}/${k.voice}/${k.beat}`;
     if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push({ k, v: noteOf(beat, k).realValue });
+    const note = noteOf(beat, k); if (!note) continue; // its note was deleted (the beat is a rest now)
+    groups.get(g).push({ k, v: note.realValue });
   }
   for (const list of groups.values()) list.sort((a, b) => b.v - a.v).forEach((e, i) => row.set(e.k, i));
   return row;
@@ -84,13 +92,15 @@ function labelStack(staff) {
 }
 function fingerPos(k, bottoms, row = 0) {
   const beat = beatOf(k); if (!beat) return null;
-  const note = noteOf(beat, k);
+  const note = noteOf(beat, k); if (!note) return null;
   const bb = S.api.boundsLookup?.findBeat(beat); if (!bb) return null;
   const sys = bb.barBounds?.masterBarBounds?.staffSystemBounds;
   const nb = bb.notes?.find(x => x.note === note)?.noteHeadBounds;
   const x = nb ? nb.x + nb.w / 2 : bb.visualBounds.x + bb.visualBounds.w / 2;
-  const y = (sys && bottoms.get(sys)?.(k.staff ?? 0)) ?? (bb.realBounds.y + bb.realBounds.h);
-  const sc = S.api.settings.display.scale;
+  const fn = sys && bottoms.get(sys), sc = S.api.settings.display.scale;
+  // above the staff: the stack ends just above the line, the top note's label first
+  if (fn?.labelTop != null) return { x, y: fn.labelTop - ((fn.stack - row) * labelRow() + 3) * sc, note, box: nb || bb.visualBounds, above: true };
+  const y = fn?.(k.staff ?? 0) ?? (bb.realBounds.y + bb.realBounds.h);
   return { x, y: y + (3 + row * labelRow()) * sc, note, box: nb || bb.visualBounds };
 }
 /* What kind of part is shown, for the fingering hints and keys: 'fret' (guitar, bass, ukulele ...),
@@ -103,12 +113,29 @@ function fingerKind() {
   const prog = t.playbackInfo?.program ?? -1;
   return t.staves.length > 1 || (prog >= 0 && prog <= 7) || /piano|keys|keyboard/i.test(t.name || '') ? 'keys' : 'notes';
 }
+/* Erhu-style labels: a part without strings named erhu (二胡, gaohu ...) or already labelled in Chinese.
+   There 1-4 type 一 二 三 四, N / W put 内 / 外 (inner / outer string) on the next finger, and L / T mark the
+   bowing: 拉 (pull, down-bow ⊓) or 推 (push, up-bow V), into the score itself. */
+const ZH_FINGERS = ['0', '一', '二', '三', '四'];
+function erhuStyle() {
+  if (fingerKind() !== 'notes') return false;
+  const t = S.score?.tracks[S.trackIdx];
+  return /erhu|huqin|gaohu|zhonghu|banhu|二胡|胡/i.test(t?.name || '') || !!S.song?.fingers?.some(f => f.track === S.trackIdx && /[\u3400-\u9fff]/.test(f.text));
+}
+/* 拉 / 推 on the note of the open label box (pressing the same one again takes it off). The label box stays. */
+function bowMark(k, stroke) {
+  const PS = alphaTab.model.PickStroke, beat = beatOf(k); if (!beat) return;
+  const off = beat.pickStroke === stroke;
+  if (editScore(b => { b.pickStroke = off ? PS.None : stroke; }, null, k))
+    toast(off ? 'Bowing mark removed' : stroke === PS.Down ? '拉 ⊓ down-bow' : '推 V up-bow');
+}
+
 /* The strip at the top of the sheet in fingering mode: how it works for this kind of part, and Done. */
 function renderFingerBar() {
   const bar = $('#fingerBar'); if (!bar) return;
   bar.hidden = !S.fmode; if (!S.fmode) return;
-  const kind = fingerKind(), kb = t => h('kbd', {}, t);
-  const what = {
+  const kind = fingerKind(), kb = t => h('kbd', {}, t), zh = erhuStyle();
+  const what = zh ? [kb('1'), '–', kb('4'), ' 一二三四, ', kb('0'), ' open string, ', kb('N'), ' / ', kb('W'), ' 内 / 外 first, ', kb('L'), ' / ', kb('T'), ' 拉 ⊓ / 推 V'] : {
     fret: [kb('1'), '–', kb('4'), ' finger, ', kb('0'), ' open string'],
     keys: [kb('1'), '–', kb('5'), ' finger (thumb is 1)'],
     notes: [kb('1'), '–', kb('4'), ' finger, ', kb('0'), ' open string'],
@@ -160,7 +187,7 @@ function fingerEditBox(p) {
   const existing = S.song.fingers.find(f => sameNote(f, k));
   const inp = h('input', {
     type: 'text', class: 'fing-edit', style: `left:${p.x}px;top:${p.y - 2}px`, value: existing?.text || '',
-    placeholder: fingerKind() === 'drums' ? 'R' : '1',
+    placeholder: fingerKind() === 'drums' ? 'R' : erhuStyle() ? '一' : '1',
     title: k.single ? 'Type the new label: a digit saves at once · other text: Enter saves · Del removes it · Esc: keep it as it was'
       : 'A digit saves and goes to the next note · ← → move · + adds the string and fret (or the note name) · Del clears · Esc: close',
   });
@@ -182,9 +209,23 @@ function fingerKey(e, inp) {
   const single = !!k.single, plain = !e.ctrlKey && !e.altKey && !e.metaKey;
   const whole = inp.value === '' || (inp.selectionStart === 0 && inp.selectionEnd === inp.value.length);
   const stop = () => { e.preventDefault(); e.stopPropagation(); };
+  const zh = erhuStyle(), pre = zh && /^[内外]$/.test(inp.value); // 内 / 外 typed, waiting for its finger
+  const setVal = v => { inp.value = v; inp.dispatchEvent(new Event('input')); inp.setSelectionRange(v.length, v.length); };
+  if (zh && plain && /^[nw]$/i.test(e.key) && (whole || pre)) {
+    stop(); const ch = e.key.toLowerCase() === 'n' ? '内' : '外';
+    setVal(inp.value === ch ? '' : ch); return;
+  }
+  if (zh && plain && /^[lt]$/i.test(e.key) && (whole || pre)) {
+    stop(); bowMark(k, e.key.toLowerCase() === 'l' ? alphaTab.model.PickStroke.Down : alphaTab.model.PickStroke.Up); return;
+  }
+  if (zh && plain && pre && /^[0-4]$/.test(e.key)) { // 内 + 3 -> 内三
+    stop(); inp.value += ZH_FINGERS[+e.key];
+    if (single) closeFingerEdit(true); else fingerStep(1);
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) { stop(); undoMarks(e.key.toLowerCase() === 'y' || e.shiftKey); return; }
   if (plain && whole && (/^[0-9]$/.test(e.key) || (fingerKind() === 'drums' && /^[rl]$/i.test(e.key)))) {
-    stop(); inp.value = e.key.toUpperCase();
+    stop(); inp.value = zh && /^[0-4]$/.test(e.key) ? ZH_FINGERS[+e.key] : e.key.toUpperCase();
     if (single) closeFingerEdit(true); else fingerStep(1);
     return;
   }
@@ -344,7 +385,7 @@ function labelSpace() {
   let px = 10 + SPACE_STEP * Prefs.get('lineSpace', 0);
   const rec = S.song;
   if (rec && S.kind === 'tab' && showLabelsNow()) {
-    if (hasFingers()) px += 8 + labelRow() * Math.max(1, labelStack(lastStaff()));
+    if (hasFingers() && !labelsAboveStaff()) px += 8 + labelRow() * Math.max(1, labelStack(lastStaff()));
     if (rec.notes.length) {
       // the tallest bar note as last drawn; before the first drawing, a rough guess from the text length
       const guess = () => 17 * look().noteSize / 100 * Math.min(NOTE_LINES, Math.max(...rec.notes.map(n => n.text.split('\n').reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 40)), 0))));
@@ -363,10 +404,17 @@ function upperLabelSpace() {
   for (let s = 0; s < lastStaff(); s++) rows = Math.max(rows, labelStack(s));
   return rows ? 8 + labelRow() * rows : 0;
 }
+/* Room above each line for labels written above the staff (see labelsAboveStaff). */
+const SYSTEM_PAD_TOP = 10; // alphaTab's own
+function topLabelSpace() {
+  if (!S.song || S.kind !== 'tab' || !showLabelsNow() || !labelsAboveStaff() || !hasFingers()) return 0;
+  return 6 + labelRow() * Math.max(1, labelStack(0));
+}
 function ensureLabelSpace(render = true) {
-  const up = upperLabelSpace(), want = labelSpace(), d = S.api.settings.display;
-  if (d.systemPaddingBottom === want && d.lastNotationStaffPaddingBottom === up) return;
-  d.systemPaddingBottom = want; d.lastNotationStaffPaddingBottom = up; S.api.updateSettings();
+  const up = upperLabelSpace(), want = labelSpace(), top = topLabelSpace(), d = S.api.settings.display;
+  if (d.systemPaddingBottom === want && d.lastNotationStaffPaddingBottom === up && d.systemPaddingTop === SYSTEM_PAD_TOP + top && d.firstSystemPaddingTop === top) return;
+  d.systemPaddingBottom = want; d.lastNotationStaffPaddingBottom = up; d.systemPaddingTop = SYSTEM_PAD_TOP + top; d.firstSystemPaddingTop = top;
+  S.api.updateSettings();
   if (render && S.score) S.api.render();
 }
 function setLineSpace(n) {

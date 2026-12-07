@@ -173,7 +173,7 @@ function openSong(rec, parsedScore = null) {
   if (!score) {
     try { score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(rec.file), api.settings); }
     catch (e) { toast('This song file could not be read again: ' + e.message, true); return; }
-    if (rec.fileOrig) { unstringTracks(score, rec.pitched); applyFileLook(score, rec.look); } // an edited song: parts without strings stay that way
+    if (rec.fileOrig) { unstringTracks(score, rec.pitched); applyFileLook(score, rec.look); applyKeptMarks(score, rec.keep); } // an edited song: parts without strings stay that way
   }
   // fill in anything older versions of the app did not store
   rec.notes ??= []; rec.highlights ??= {}; rec.sections ??= []; rec.fingers ??= [];
@@ -891,7 +891,7 @@ function drawOverlay() {
   const rec = S.song;
   const showLabels = showLabelsNow(), lsc = S.api.settings.display.scale;
   ov.style.setProperty('--ls', lsc);
-  const fingRow = showLabels && hasFingers();
+  const fingRow = showLabels && hasFingers() && !labelsAboveStaff(); // a row of labels under the line
   // the label row and bar notes sit under the lowest thing drawn on each line
   const sysBottom = new Map();
   for (const sys of bl.staffSystems) { let b = 0; for (const mb of sys.bars) b = Math.max(b, mb.visualBounds.y + mb.visualBounds.h); sysBottom.set(sys, b); }
