@@ -350,6 +350,8 @@ body.pdf-mode .sheet-scroll{padding:14px 14px 40px;overflow-y:scroll}
 .ov .fing .fn{font-size:calc(15px * var(--ls,1) * var(--lsz,1));font-weight:700}
 .ov .fing .ft{font-size:calc(13px * var(--ls,1) * var(--lsz,1));font-weight:700}
 /* Chinese fingering (erhu: 一 二 三 四, 内 / 外): a brush font, between bold and printed */
+.ov .fing .str{position:relative;display:inline-block}
+.ov .fing .str .pos{position:absolute;left:50%;bottom:86%;transform:translateX(-50%);font-size:.68em;line-height:1}
 .ov .fing .zh{font-family:"KaiTi","STKaiti","Kaiti SC","Kaiti TC",var(--hand),serif;font-weight:400;-webkit-text-stroke:.3px var(--paper-ink)}
 .ov .fing .sf{font-size:calc(12px * var(--ls,1) * var(--lsz,1));margin-left:.3em}
 .ov .bar-note.dragging{opacity:.85;cursor:grabbing;z-index:5;box-shadow:0 4px 14px rgba(0,0,0,.25)}

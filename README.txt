@@ -101,7 +101,7 @@ FINGERING LABELS
   When you finish a bar, bars with exactly the same notes are offered: "Same notes in bars 40, 63"
   -> Copy labels (or ignore it). Labels are kept per song and track.
   ERHU (a part named erhu, or already labelled in Chinese): 1-4 type 一 二 三 四, 0 the open string.
-  N or W first puts 内 or 外 on the next finger (N 3 -> 内三). L marks 拉 (down-bow), T 推 (up-bow), into
+  N or W first puts 内 or 外 on the next finger (N 3 -> 内三, a small 内 above the 三). L marks 拉 (down-bow), T 推 (up-bow), into
   the score (again: off). On erhu, violin, voice and flute the labels sit above the staff, over the bowing
   marks; Chinese labels use a brush font (KaiTi).
   PIANO: labels go under the staff the note is on (right hand under the top staff, left hand under the

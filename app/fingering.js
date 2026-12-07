@@ -33,10 +33,15 @@ function stringName(note) {
   const p = tun[tun.length - note.string];
   return p == null ? '' : PITCH_NAMES[p % 12];
 }
-/* "1" shows the finger; "1+" also shows the string and fret, e.g. 1 -A4. Short text is drawn large and bold. */
+/* "1" shows the finger; "1+" also shows the string and fret, e.g. 1 -A4. Short text is drawn large and bold.
+   Above the staff (erhu ...), 内 / 外 sit small above the finger they belong to: 内三 shows 三 with 内 over it. */
+const isZh = t => /[\u3400-\u9fff]/.test(t);
 function fingerContent(text, note) {
-  const add = /\+$/.test(text), base = add ? text.slice(0, -1).trim() : text;
-  const out = [h('span', { class: (base.length <= 2 ? 'fn' : 'ft') + (/[㐀-鿿]/.test(base) || (/^\d$/.test(base) && labelsAboveStaff()) ? ' zh' : '') }, base)];
+  const add = /\+$/.test(text), base = add ? text.slice(0, -1).trim() : text, above = labelsAboveStaff();
+  const str = above && /^([内外])(.+)$/.exec(base);
+  const out = [str
+    ? h('span', { class: 'fn zh str' }, h('span', { class: 'pos' }, str[1]), str[2])
+    : h('span', { class: (base.length <= 2 ? 'fn' : 'ft') + (isZh(base) || (/^\d$/.test(base) && above) ? ' zh' : '') }, base)];
   if (add && note && !note.isPercussion) {
     if (note.string > 0) out.push(h('span', { class: 'sf' }, `-${stringName(note)}${note.fret}`));
     else if (note.realValue >= 0) out.push(h('span', { class: 'sf' }, noteName(note))); // piano, erhu ...: "1 C5"
@@ -408,7 +413,8 @@ function upperLabelSpace() {
 const SYSTEM_PAD_TOP = 10; // alphaTab's own
 function topLabelSpace() {
   if (!S.song || S.kind !== 'tab' || !showLabelsNow() || !labelsAboveStaff() || !hasFingers()) return 0;
-  return 6 + labelRow() * Math.max(1, labelStack(0));
+  const pos = S.song.fingers.some(f => f.track === S.trackIdx && /^[内外]./.test(f.text)); // 内 / 外 over a finger: a little higher
+  return 6 + labelRow() * (Math.max(1, labelStack(0)) + (pos ? 0.7 : 0));
 }
 function ensureLabelSpace(render = true) {
   const up = upperLabelSpace(), want = labelSpace(), top = topLabelSpace(), d = S.api.settings.display;
