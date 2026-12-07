@@ -48,6 +48,10 @@ async function preparePrint(opts) {
   ensureLabelSpace(false); S.api.updateSettings();
   await renderSettled(true);
   const root = h('div', { id: 'printRoot', class: opts.themed ? 'themed' : '' });
+  if (!opts.themed) { // on white paper: your highlight opacity of a theme with a white sheet
+    const t = isLight(getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()) ? curTheme() : 'light';
+    applyHlOpacity(root, t);
+  }
   const surf = $('#at .at-surface'), ov = $('#at .ov');
   const parts = [...surf.children].filter(p => p.offsetHeight > 0).sort((a, b) => a.offsetTop - b.offsetTop);
   const skip = '.sel, .loopband, .float-bar, .fing-edit, .note-mark' + (opts.marks ? '' : ', .hl, .sec, .sec-tag');

@@ -91,7 +91,127 @@ function fingerPos(k, bottoms, row = 0) {
   const x = nb ? nb.x + nb.w / 2 : bb.visualBounds.x + bb.visualBounds.w / 2;
   const y = (sys && bottoms.get(sys)?.(k.staff ?? 0)) ?? (bb.realBounds.y + bb.realBounds.h);
   const sc = S.api.settings.display.scale;
-  return { x, y: y + (3 + row * labelRow()) * sc, note };
+  return { x, y: y + (3 + row * labelRow()) * sc, note, box: nb || bb.visualBounds };
+}
+/* What kind of part is shown, for the fingering hints and keys: 'fret' (guitar, bass, ukulele ...),
+   'keys' (piano), 'drums', or 'notes' (erhu, voice, flute and other parts without strings). */
+function fingerKind() {
+  const t = S.score?.tracks[S.trackIdx], st = t?.staves[0];
+  if (!st) return 'fret';
+  if (st.isPercussion) return 'drums';
+  if (st.tuning?.length) return 'fret';
+  const prog = t.playbackInfo?.program ?? -1;
+  return t.staves.length > 1 || (prog >= 0 && prog <= 7) || /piano|keys|keyboard/i.test(t.name || '') ? 'keys' : 'notes';
+}
+/* The strip at the top of the sheet in fingering mode: how it works for this kind of part, and Done. */
+function renderFingerBar() {
+  const bar = $('#fingerBar'); if (!bar) return;
+  bar.hidden = !S.fmode; if (!S.fmode) return;
+  const kind = fingerKind(), kb = t => h('kbd', {}, t);
+  const what = {
+    fret: [kb('1'), '–', kb('4'), ' finger, ', kb('0'), ' open string'],
+    keys: [kb('1'), '–', kb('5'), ' finger (thumb is 1)'],
+    notes: [kb('1'), '–', kb('4'), ' finger, ', kb('0'), ' open string'],
+    drums: [kb('R'), ' or ', kb('L'), ' hand, or a number'],
+  }[kind];
+  const move = { fret: ' next note on the string', keys: ' next note (up through a chord first)', notes: ' next note', drums: ' next note' }[kind];
+  const plus = { fret: ' adds the string and fret', keys: ' adds the note name', notes: ' adds the note name' }[kind];
+  bar.replaceChildren(
+    h('b', {}, 'Fingering'),
+    h('span', {}, 'Click a note, type ', ...what),
+    h('span', {}, kb('←'), ' ', kb('→'), move),
+    plus ? h('span', {}, kb('+'), plus) : '',
+    h('span', {}, kb('Del'), ' clears, ', kb('Ctrl+Z'), ' undoes'),
+    h('button', { class: 'btn primary', onclick: () => setFingerMode(false), title: 'Stop labelling (G or Esc)' }, 'Done'));
+}
+/* The box around a note on the sheet (its fret number or note head; the whole beat if alphaTab gives none). */
+function noteBounds(beat, note) {
+  const bb = S.api.boundsLookup?.findBeat(beat);
+  return bb?.notes?.find(x => x.note === note)?.noteHeadBounds || bb?.visualBounds || null;
+}
+const placeRing = (el, b, pad = 3) => Object.assign(el.style, { left: `${b.x - pad}px`, top: `${b.y - pad}px`, width: `${b.w + 2 * pad}px`, height: `${b.h + 2 * pad}px` });
+/* In fingering mode, a dashed ring shows which note a click would label. */
+let hoverRaf = 0;
+function fingerHover(e) {
+  if (!S.fmode) return;
+  const ov = e.currentTarget, cx = e.clientX, cy = e.clientY, onLabel = !!e.target.closest?.('.fing,.fing-edit');
+  cancelAnimationFrame(hoverRaf);
+  hoverRaf = requestAnimationFrame(() => {
+    let ring = $('.fing-ring.hover', ov);
+    const bl = S.api.boundsLookup;
+    const r = $('#at').getBoundingClientRect(), x = cx - r.left, y = cy - r.top;
+    const beat = !onLabel && bl ? beatAtPos(bl, x, y) : null;
+    const note = beat?.notes.length ? (bl.getNoteAtPos(beat, x, y) || beat.notes[0]) : null;
+    const b = note && noteBounds(beat, note);
+    if (!b) { ring?.remove(); return; }
+    if (!ring) { ring = h('div', { class: 'fing-ring hover' }); ov.append(ring); }
+    placeRing(ring, b);
+  });
+}
+/* The open label's box, a ring on its note and a dashed line between them (labels sit under the whole line,
+   which can be far below the note). Keys: see fingerKey. */
+function fingerEditBox(p) {
+  const k = S.fedit, out = [];
+  if (p.box) {
+    const ring = h('div', { class: 'fing-ring' }); placeRing(ring, p.box); out.push(ring);
+    const top = p.box.y + p.box.h + 3, gap = p.y - 2 - top;
+    if (gap > 6) out.push(h('div', { class: 'fing-link', style: `left:${p.x}px;top:${top}px;height:${gap}px` }));
+  }
+  const existing = S.song.fingers.find(f => sameNote(f, k));
+  const inp = h('input', {
+    type: 'text', class: 'fing-edit', style: `left:${p.x}px;top:${p.y - 2}px`, value: existing?.text || '',
+    placeholder: fingerKind() === 'drums' ? 'R' : '1',
+    title: k.single ? 'Type the new label: a digit saves at once · other text: Enter saves · Del removes it · Esc: keep it as it was'
+      : 'A digit saves and goes to the next note · ← → move · + adds the string and fret (or the note name) · Del clears · Esc: close',
+  });
+  const fit = () => { inp.style.width = `calc(${Math.max(1, inp.value.length)}ch + 22px)`; };
+  fit(); inp.addEventListener('input', fit);
+  stopAt(inp);
+  inp.addEventListener('keydown', e => fingerKey(e, inp));
+  // a box opened for one label closes (and saves) when you click somewhere else
+  inp.addEventListener('blur', () => setTimeout(() => {
+    if (S.fedit === k && k.single && inp.isConnected && document.activeElement !== inp) closeFingerEdit(true);
+  }, 0));
+  out.push(inp);
+  return out;
+}
+/* Keys in the label box. In fingering mode one key per note: a digit (R / L on drums) typed into an empty or fully
+   selected box saves it and moves to the next note. A box opened by clicking a label outside the mode just closes. */
+function fingerKey(e, inp) {
+  const k = S.fedit; if (!k) return;
+  const single = !!k.single, plain = !e.ctrlKey && !e.altKey && !e.metaKey;
+  const whole = inp.value === '' || (inp.selectionStart === 0 && inp.selectionEnd === inp.value.length);
+  const stop = () => { e.preventDefault(); e.stopPropagation(); };
+  if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) { stop(); undoMarks(e.key.toLowerCase() === 'y' || e.shiftKey); return; }
+  if (plain && whole && (/^[0-9]$/.test(e.key) || (fingerKind() === 'drums' && /^[rl]$/i.test(e.key)))) {
+    stop(); inp.value = e.key.toUpperCase();
+    if (single) closeFingerEdit(true); else fingerStep(1);
+    return;
+  }
+  if (plain && whole && e.key === '+') {
+    stop();
+    const plusOf = t => /\+$/.test(t) ? t.slice(0, -1).trimEnd() : t + '+';
+    if (!single && S.lastFing) togglePlus(S.lastFing); // the label just typed
+    else if (inp.value.trim()) { inp.value = plusOf(inp.value.trim()); if (single) closeFingerEdit(true); else { commitFinger(inp.value); drawOverlay(); } }
+    return;
+  }
+  if (!single && whole && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { stop(); fingerStep(e.key === 'ArrowRight' ? 1 : -1); return; }
+  if (e.key === 'Enter' || (e.key === 'Tab' && !single)) { stop(); if (single) closeFingerEdit(true); else fingerStep(e.shiftKey ? -1 : 1); return; }
+  if (e.key === 'Delete' || (e.key === 'Backspace' && whole && inp.value)) {
+    stop(); commitFinger(''); S.lastFing = null;
+    if (single) closeFingerEdit(false); else drawOverlay();
+    return;
+  }
+  // Backspace in an empty box goes back to the note before, to fix it
+  if (!single && e.key === 'Backspace' && !inp.value) { stop(); fingerStep(-1); return; }
+  if (e.key === 'Escape') { stop(); closeFingerEdit(!single); }
+}
+/* Close the label box, saving what is in it (save) or leaving the label as it was. */
+function closeFingerEdit(save = true) {
+  const k = S.fedit, inp = $('.fing-edit'); if (!k) return;
+  if (save && inp) commitFinger(inp.value);
+  S.fedit = null; S.lastFing = null; drawOverlay();
+  if (S.fmode) offerRiffCopy(k.bar);
 }
 /* The beat under the mouse. alphaTab's getBeatAtPos can give the wrong staff of a part with several staves (a click
    on piano's right hand returns the left hand), so this picks the shown track's staff nearest the click itself. */
@@ -115,18 +235,20 @@ function fingerClick(e) {
   const bl = S.api.boundsLookup; if (!bl) return;
   const r = $('#at').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   const beat = beatAtPos(bl, x, y);
-  if (!beat || !beat.notes.length) { if (S.fedit) { commitFinger($('.fing-edit')?.value ?? ''); S.fedit = null; drawOverlay(); } toast('Click a note to label it (rests have no label).'); return; }
+  if (!beat || !beat.notes.length) { if (S.fedit) closeFingerEdit(true); else toast('Click a note to label it (rests have no label).'); return; }
   const note = bl.getNoteAtPos(beat, x, y) || beat.notes[0];
   const prev = S.fedit, k = noteKey(beat, note);
   S.lastFing = null;
   openFingerEdit(k);
   if (prev && prev.bar !== k.bar) offerRiffCopy(prev.bar);
 }
-function openFingerEdit(k) {
+/* Open the box for a note's label. single: opened by clicking a label outside fingering mode, for just that one. */
+function openFingerEdit(k, single = false) {
   const inp = $('.fing-edit');
   if (S.fedit && inp) commitFinger(inp.value);
   S.fedit = { track: k.track, staff: k.staff ?? 0, bar: k.bar, voice: k.voice, beat: k.beat, string: strOf(k.string) };
   if (k.pitch != null) S.fedit.pitch = k.pitch;
+  if (single) { S.fedit.single = true; S.lastFing = null; }
   drawOverlay();
 }
 function commitFinger(text) {
@@ -201,6 +323,7 @@ function nextNoteKey(k, dir = 1) {
 }
 function setFingerMode(on, quiet = false) {
   if (on && (S.kind !== 'tab' || !S.score)) return;
+  if (on && S.emode) setEditMode(false);
   if (on && Ink.on) setDrawMode(false);
   if (!on && S.fedit) { const inp = $('.fing-edit'); if (inp) commitFinger(inp.value); }
   S.fmode = on; S.fedit = null;
@@ -210,8 +333,8 @@ function setFingerMode(on, quiet = false) {
   if (on) {
     clearSelection();
     if (!Prefs.get('labels', true)) { Prefs.set('labels', true); syncViewUi(); ensureLabelSpace(); }
-    if (!quiet) toast('Fingering: click a note and type a finger. Each digit saves and jumps to the next note; + after it adds the string and fret (or the note name). Esc when done.');
   }
+  renderFingerBar(); renderSelection(); // the how-to strip on the sheet, and the panel's tips
   if (S.song && S.kind === 'tab') drawOverlay();
 }
 function toggleLabels() { Prefs.set('labels', !Prefs.get('labels', true)); syncViewUi(); if (S.kind === 'tab' && S.song) { ensureLabelSpace(); drawOverlay(); } }

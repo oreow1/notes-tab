@@ -8,7 +8,7 @@
 async function refreshLibrary() {
   if (!DB.db) { S.songs = []; return; }
   S.songs = (await DB.allSongs().catch(() => [])).sort((a, b) => (b.opened || 0) - (a.opened || 0));
-  refreshLibraryList();
+  refreshLibraryList(); renderWelcome();
 }
 function refreshLibraryList() {
   const list = $('#libList'); if (!list) return;

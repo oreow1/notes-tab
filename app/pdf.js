@@ -383,8 +383,8 @@ const Pdf = (() => {
     $('#btnLoop').classList.toggle('on', !!p.loop && useA);
     $('#loopLabel').textContent = p.loop && useA ? (lr ? `${fmtTime(lr.start * 1000)}–${fmtTime(lr.end * 1000)}` : 'Whole recording') : 'Loop';
     $('#btnLoop').disabled = !useA;
-    $('#btnLoop').title = !a ? 'Looping needs a recording: add one with “+ Recording”'
-      : !useA ? 'Switch to Recording to loop part of it'
+    $('#btnLoop').title = !a ? 'Looping needs a recording: add one in the Sound menu (bottom right)'
+      : !useA ? 'Switch to Recording in the Sound menu to loop part of it'
         : p.loop ? 'Looping. Drag on the waveform (or select lines on the page) to loop another part, or press L to stop.'
           : 'Loop the whole recording. Drag on the waveform to loop just part of it (L)';
     $('#btnCountIn').classList.toggle('on', !!p.countIn); $('#btnCountIn').disabled = false;
@@ -392,12 +392,11 @@ const Pdf = (() => {
     $('#btnMetro').innerHTML = `<span class="long">♩=${p.bpm} ▾</span><span class="short">♩</span>`;
     $('#btnMetro').classList.toggle('on', !useA || !!p.clickWithRec); $('#btnMetro').disabled = false;
     $('#btnMetro').title = 'Metronome tempo, beats per bar, and clicking along with the recording (M)';
-    $('#srcAudio').disabled = !a;
-    $$('#sourceSeg button').forEach(b => b.classList.toggle('on', (b.dataset.src === 'audio') === useA));
-    $('#sourceSeg').title = 'Practise with metronome clicks only, or play your recording';
-    $('#btnAudio').disabled = false;
-    $('#audioLabel').textContent = a ? 'Follow…' : '+ Recording';
-    $('#btnAudio').title = a ? `Set up the sheet to follow “${r.audioName}” (tap each line or page turn), or replace the recording` : 'Add an MP3 of the piece to play along with';
+    $('#btnSound').disabled = false;
+    $('#soundName').textContent = useA ? 'Recording' : 'Click'; $('#btnSound').classList.remove('unsynced');
+    $('#btnSound').title = a ? 'Practise with metronome clicks only, or play your recording; Follow… sets up the page to follow it'
+      : 'Metronome clicks only. Add a recording of the piece to play along with';
+    if (!$('#recMenu').hidden) renderRecMenu();
     $('#waveBar').hidden = !useA; $('#seek').hidden = useA; $('#seek').disabled = true;
     updatePlayBtn();
     if (!$('#tempoPop').hidden) renderTempoPop();
@@ -410,7 +409,7 @@ const Pdf = (() => {
   }
   function loopButton() {
     const r = rec(); if (!r) return;
-    if (!usingAudio()) { toast(hasAudio() ? 'Switch to Recording (bottom right) to loop part of it.' : 'Looping needs a recording: add one with “+ Recording”.'); return; }
+    if (!usingAudio()) { toast(hasAudio() ? 'Switch to Recording in the Sound menu (bottom right) to loop part of it.' : 'Looping needs a recording: add one in the Sound menu (bottom right).'); return; }
     const p = r.prefs;
     const range = P.sel && !P.sel.box ? selRange(P.sel) : null;
     const same = range && p.loopRange && Math.abs(range.start - p.loopRange.start) < 0.05 && Math.abs(range.end - p.loopRange.end) < 0.05;
@@ -961,11 +960,8 @@ const Pdf = (() => {
     const sel = P.sel, isRect = sel && !sel.box;
     $('#selLabel').textContent = isRect ? `Area on page ${sel.page + 1}` : sel?.box ? 'Highlight selected' : 'Drag on the page to mark it';
     $('#selHint').textContent = 'Drag a box over some notes to highlight them, pin a note or name a section. After “Follow…” is set up, click a line to jump there.';
-    $('#selHint').hidden = !!sel;
-    $('#selActions').hidden = !sel; $('#selClear').hidden = !sel;
-    $('#actNote').hidden = !isRect; $('#actSection').hidden = !isRect; $('#actLoop').hidden = !isRect;
-    $('#actNote').textContent = '✎ Note';
-    if (isRect) $('#actLoop').disabled = !(selRange(sel) && usingAudio());
+    $('#selHint').hidden = !!sel; $('#selClear').hidden = !sel;
+    selTipSeen(!!sel);
   }
   function renderPanel() {
     const r = rec(); if (!on() || !r) return;
@@ -1037,7 +1033,7 @@ const Pdf = (() => {
     openHelp([
       h('h4', { class: 'vhead first' }, 'PDF scores'),
       h('div', { class: 'keys' }, rows.flatMap(([k, d]) => [h('span', {}, h('kbd', {}, k)), h('span', {}, d)])),
-      h('p', { class: 'small muted', style: 'margin-top:12px' }, 'Mouse: drag a box on the page to highlight it, pin a note or name a section. Click a highlight to recolour or remove it. On the waveform at the bottom, click to jump and drag to loop. After “Follow…” is set up, click a line on the page to jump there.'),
+      h('p', { class: 'small muted', style: 'margin-top:12px' }, 'Mouse: drag a box on the page to highlight it, pin a note or name a section. Click a highlight to recolour or remove it. On the waveform at the bottom, click to jump and drag to loop. After “Follow…” (Sound menu) is set up, click a line on the page to jump there.'),
     ], 'pdf', tab);
   }
   async function rename() {
@@ -1058,7 +1054,7 @@ const Pdf = (() => {
   }
 
   return {
-    importFile, open, leave, wire, key, showHelp, setZoom, playPause, stop, setSpeed, setSource, loopButton,
+    importFile, open, leave, wire, key, showHelp, setZoom, playPause, stop, setSpeed, setSource, loopButton, usingAudio, hasAudio,
     highlight, addNote: () => addNote(), addSection: () => addSection(), clearSelection, renderPanel, renderSelection,
     syncUi, openSetup, recordingAdded, tempoPop, draw,
     get selection() { return P.sel; }, get state() { return P; },

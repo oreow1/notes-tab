@@ -15,12 +15,12 @@
     <button class="btn" id="btnLibrary" title="Library: your saved songs (Ctrl+O to open a file)">☰ Library</button>
     <div class="song-title"><b id="songTitle">No song open</b><span id="songArtist"></span></div>
     <span class="spacer"></span>
-    <label class="select-wrap tab-ui" title="Which instrument's part to show">
-      <select id="trackSelect" disabled><option>Track</option></select>
-    </label>
-    <button class="btn tab-ui" id="btnMixer" disabled title="Mute, solo and volume for each instrument">Mixer</button>
-    <button class="btn toggle tab-ui" id="btnFinger" disabled title="Fingering: click a note and type a finger (G)">Fingering</button>
-    <button class="btn toggle" id="btnDraw" disabled title="Draw on the sheet with a pen, the mouse or a finger (D)">✎ Draw</button>
+    <button class="btn tab-ui part-btn" id="btnPart" disabled title="Which part to show, and mute / solo / volume for each instrument"><span id="partName">Part</span> ▾</button>
+    <div class="tool-group" title="Only one of these is on at a time">
+      <button class="btn toggle tab-ui" id="btnFinger" disabled title="Fingering: click a note and type a finger (G)">Fingering</button>
+      <button class="btn toggle tab-ui" id="btnEdit" disabled title="Edit notes: click a note to change, add or delete notes in the score (E)">Edit</button>
+      <button class="btn toggle" id="btnDraw" disabled title="Draw on the sheet with a pen, the mouse or a finger (D)">✎ Draw</button>
+    </div>
     <div class="pop-anchor">
       <button class="btn" id="btnView" title="Staff, jianpu, play cursor, zoom, light/dark, print, instrument sounds">View ▾</button>
       <div class="popover view-pop" id="viewPop" hidden>
@@ -36,7 +36,7 @@
         <div class="vrow"><span>Zoom</span><span class="zoom"><button class="btn icon" id="zoomOut" title="Smaller">−</button><span id="zoomLabel">115%</span><button class="btn icon" id="zoomIn" title="Bigger">+</button></span></div>
         <div class="vrow tab-ui"><span>Space between lines</span><span class="zoom"><button class="btn icon" id="spaceLess" title="Less space between lines">−</button><span id="spaceLabel">Normal</span><button class="btn icon" id="spaceMore" title="More space between lines">+</button></span></div>
         <div class="vrow"><span>Fonts, sizes, spacing</span><button class="btn" id="btnSettings" title="Fonts, label and number sizes, spacing, app size (in the ? window)">Settings…</button></div>
-        <div class="vrow"><span>Theme</span><div class="seg" id="themeSeg" title="Colours of the app and the sheet (more in Settings)"><button data-t="auto" title="Light by day, dark at night: follows your computer's light / dark setting">Auto</button><button data-t="light">Light</button><button data-t="sepia">Sepia</button><button data-t="dark">Dark</button><button data-t="navy">Navy</button></div></div>
+        <div class="vrow stack"><span>Theme</span><div class="seg" id="themeSeg" title="Colours of the app and the sheet (more in Settings)"><button data-t="auto" title="Light by day, dark at night: follows your computer's light / dark setting">Auto</button><button data-t="light">Light</button><button data-t="sepia">Sepia</button><button data-t="dark">Dark</button><button data-t="navy">Navy</button></div></div>
         <div class="vrow pdf-ui"><span>Tint PDF pages</span><button class="btn toggle" id="btnPdfTint" title="Darken or warm the PDF pages to match the theme">On</button></div>
         <h4 class="vhead tab-ui">Print</h4>
         <div class="vrow tab-ui"><span>Print or save as PDF</span><button class="btn" id="btnPrint" title="Print the sheet, with or without labels and bar notes (Ctrl+P)">Print…</button></div>
@@ -49,7 +49,6 @@
     <button class="btn" id="btnPanel" title="Show or hide the sections and notes panel">Panel</button>
     <button class="btn icon" id="btnFull" title="Fullscreen: just the sheet, with the drawing tools at the side (Esc leaves)">⛶</button>
     <button class="btn icon" id="btnHelp" title="Guide and keyboard shortcuts (?)">?</button>
-    <button class="btn primary" id="btnOpen" title="Open a Guitar Pro, MusicXML or PDF file">Open file</button>
     <input type="file" id="sfInput" hidden accept=".sf2,.sf3">
     <input type="file" id="fileInput" hidden accept=".gp,.gp3,.gp4,.gp5,.gpx,.gp7,.gp8,.xml,.musicxml,.mxl,.capx,.tex,.alphatex,.pdf,application/pdf">
     <input type="file" id="audioInput" hidden multiple accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac">
@@ -60,13 +59,15 @@
   <main class="main">
     <section class="sheet-wrap">
       <div id="sheetScroll" class="sheet-scroll">
+        <div id="fingerBar" class="finger-bar" hidden></div>
         <div id="welcome" class="welcome">
           <div class="drop-card">
             <div class="drop-icon">♪</div>
             <h2>Drop a tab file or PDF here</h2>
             <p>Guitar Pro files from Songsterr (<code>.gp</code>, <code>.gp5</code>, <code>.gpx</code> …), MusicXML, or a PDF score such as jianpu to practise with your own recording.</p>
             <p class="muted">Every song you open is kept in your Library, with its notes, loops and recording.</p>
-            <button class="btn primary big" id="btnOpen2">Open file</button>
+            <div class="welcome-btns"><button class="btn primary big" id="btnOpen2">Open file</button><button class="btn big" id="btnSample" title="Open a short bass tab that comes with the app, to try things out">Try the sample song</button></div>
+            <div id="recentSongs" class="recent" hidden></div>
           </div>
         </div>
         <div class="paper" id="paper" hidden>
@@ -83,12 +84,6 @@
       <div class="card sel-card" id="selCard">
         <div class="sel-head"><span id="selLabel">Click a bar to select it</span><button class="link" id="selClear" hidden>Clear</button></div>
         <p class="muted small" id="selHint">Drag across bars to select several. A toolbar appears right above them.</p>
-        <div class="sel-actions" id="selActions" hidden>
-          <button class="btn" id="actNote">✎ Note</button>
-          <button class="btn" id="actSection">⧉ Section</button>
-          <button class="btn" id="actLoop">⟲ Loop</button>
-          <div class="swatches" id="swatches"></div>
-        </div>
       </div>
 
       <div class="panel-block">
@@ -118,6 +113,7 @@
       <div class="popover" id="speedPop" hidden>
         <div class="row"><input type="range" id="speedRange" min="25" max="150" step="5" value="100"><b id="speedVal">100%</b></div>
         <div class="chips" id="speedChips"></div>
+        <label class="row bpm-row" title="Type a tempo: the speed is set so the music plays at it">= ♩ <input type="number" id="speedBpm" min="10" max="400" step="1"> BPM</label>
       </div>
     </div>
     <button class="btn toggle" id="btnLoop" title="Loop the selected bars, or the whole song (L)">⟲ <span class="long" id="loopLabel">Loop</span></button>
@@ -126,11 +122,8 @@
       <button class="btn toggle" id="btnMetro" title="Metronome click while playing (M)"><span class="long">Metronome</span><span class="short">♩</span></button>
       <div class="popover tempo-pop" id="tempoPop" hidden></div>
     </div>
-    <div class="seg" id="sourceSeg" title="Play with the built-in instruments, or your own recording">
-      <button class="on" data-src="synth"><span class="tabtxt">Synth</span><span class="pdftxt">Click</span></button><button data-src="audio" id="srcAudio" disabled><span class="long"><span class="tabtxt rec-name" id="recName">Recording</span><span class="pdftxt">Recording</span></span><span class="short">Rec</span><span class="tabtxt rec-caret" id="recCaret" hidden>▾</span></button>
-    </div>
+    <button class="btn" id="btnSound" disabled title="What you hear: the built-in instruments or your recording; add a recording or line it up"><span class="long">Sound: </span><span class="sound-name" id="soundName">Synth</span> ▾</button>
     <div class="popover rec-menu" id="recMenu" hidden></div>
-    <button class="btn" id="btnAudio" disabled title="Add an MP3 of the song and line it up with the tab"><span id="audioLabel">+ Recording</span></button>
   </footer>
 </div>
 
@@ -174,6 +167,8 @@
 <script src="app/practice.js"></script>
 <script src="app/app.js"></script>
 <script src="app/fingering.js"></script>
+<script src="app/noteedit.js"></script>
+<script src="app/align.js"></script>
 <script src="app/recordings.js"></script>
 <script src="app/library.js"></script>
 <script src="app/print.js"></script>

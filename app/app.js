@@ -75,6 +75,7 @@ function wireApi() {
     e.preventDefault(); e.stopPropagation();
     window.open(a.dataset.href, '_blank', 'noopener');
   }, true);
+  $('#at').addEventListener('mousedown', barStartsNow, true);
   api.playerReady.on(() => setReady(true));
   api.soundFontLoadFailed?.on?.(e => {
     console.error(e);
@@ -87,11 +88,12 @@ function wireApi() {
   });
   api.playerStateChanged.on(e => {
     S.playing = e.state === 1;
+    if (!S.playing) S.barPlay = null; // paused by hand: ▶ Bar is over
     updatePlayBtn();
     if (S.playing && S.source === 'audio' && S.song?.prefs.metronome) RecMetro.start(); else if (!S.playing) RecMetro.stop();
   });
   api.playerFinished.on(loopRepeatWithCountIn);
-  api.playerPositionChanged.on(e => { S.endTime = e.endTime; if (!S.seeking) updateTime(e.currentTime, e.endTime); });
+  api.playerPositionChanged.on(e => { S.endTime = e.endTime; S.curTick = e.currentTick; if (!S.seeking) updateTime(e.currentTime, e.endTime); updateBpm(); if (S.barPlay) barPlayCheck(e.currentTick); });
   api.beatMouseDown.on(beat => { S.selDown = beat.voice.bar.index; });
   api.beatMouseUp.on(beat => {
     if (S.selDown == null) return;
@@ -159,6 +161,7 @@ async function openSongById(id) {
 }
 function openSong(rec, parsedScore = null) {
   if (S.fmode) setFingerMode(false, true);
+  if (S.emode) setEditMode(false);
   S.notePx = 0;
   cancelCountIn(); // also when a PDF is opened in the middle of a tab's count-in
   if (rec.kind === 'pdf') { Pdf.open(rec); return; }
@@ -170,6 +173,7 @@ function openSong(rec, parsedScore = null) {
   if (!score) {
     try { score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(rec.file), api.settings); }
     catch (e) { toast('This song file could not be read again: ' + e.message, true); return; }
+    if (rec.fileOrig) { unstringTracks(score, rec.pitched); applyFileLook(score, rec.look); } // an edited song: parts without strings stay that way
   }
   // fill in anything older versions of the app did not store
   rec.notes ??= []; rec.highlights ??= {}; rec.sections ??= []; rec.fingers ??= [];
@@ -219,14 +223,49 @@ function trackLabel(t, i) {
   const name = (t.name || 'Track').trim();
   return `${i + 1}. ${name}${kind && kind.toLowerCase() !== name.toLowerCase() ? ' · ' + kind : ''}`;
 }
+/* The part button in the top bar shows the part on screen; it opens the parts list with the mixer. */
 function fillTrackSelect() {
-  const sel = $('#trackSelect'); sel.innerHTML = '';
-  S.score.tracks.forEach((t, i) => sel.append(h('option', { value: i }, trackLabel(t, i))));
-  sel.value = S.trackIdx; sel.disabled = false;
-  $('#btnMixer').disabled = false; $('#btnAudio').disabled = false; $('#btnFinger').disabled = false;
+  const t = S.score.tracks[S.trackIdx];
+  $('#partName').textContent = t ? trackLabel(t, S.trackIdx).replace(/^\d+\. /, '') : 'Part';
+  $('#btnPart').disabled = false; $('#btnSound').disabled = false; $('#btnFinger').disabled = false; $('#btnEdit').disabled = false;
+}
+/* Show another part (instrument) of the song. */
+function pickTrack(i) {
+  if (!S.score?.tracks[i] || i === S.trackIdx) return;
+  S.trackIdx = i;
+  if (S.song) { S.song.prefs.track = S.trackIdx; saveSong(); }
+  applyStaveProfile(false);
+  if (S.fmode) setFingerMode(false, true);
+  if (S.emode) { S.nsel = null; if (S.score.tracks[S.trackIdx]?.staves[0]?.isPercussion) setEditMode(false); }
+  ensureLabelSpace(false);
+  S.api.renderTracks([S.score.tracks[S.trackIdx]]);
+  fillTrackSelect();
+  if (!$('#mixerPop').hidden) renderMixer();
+}
+/* The start screen (no song open): your most recent songs, to open with one click. */
+function renderWelcome() {
+  const box = $('#recentSongs'); if (!box) return;
+  const songs = (S.songs || []).slice(0, 5);
+  box.hidden = !songs.length;
+  box.replaceChildren(h('h4', {}, 'Recent songs'), ...songs.map(s => h('button', { class: 'recent-item', onclick: () => openSongById(s.id), title: s.fileName || '' },
+    h('span', { class: 't' }, s.title), h('span', { class: 'a' }, s.kind === 'pdf' ? 'PDF' : s.artist || ''))));
+}
+/* The sample song that comes with the app (samples folder). A page opened from disk can't read it itself,
+   so then the file picker opens for you to pick it. */
+const SAMPLE_FILE = 'Test Groove (sample).gp';
+async function openSample() {
+  try {
+    const r = await fetch('samples/' + encodeURIComponent(SAMPLE_FILE));
+    if (!r.ok) throw new Error(r.status);
+    await importTabFile(new File([await r.blob()], SAMPLE_FILE));
+  } catch {
+    toast(`Pick “${SAMPLE_FILE}” in the app's samples folder.`);
+    $('#fileInput').click();
+  }
 }
 function closeSong() {
   if (S.fmode) setFingerMode(false, true);
+  if (S.emode) setEditMode(false);
   setDrawMode(false);
   if (S.kind === 'pdf') Pdf.leave();
   else { cancelCountIn(); if (S.playing) S.api.stop(); }
@@ -235,11 +274,11 @@ function closeSong() {
   $('#paper').hidden = true; $('#welcome').hidden = false;
   $('#songTitle').textContent = 'No song open'; $('#songArtist').textContent = '';
   document.title = 'notes-tab';
-  const ts = $('#trackSelect'); ts.innerHTML = '<option>Track</option>'; ts.disabled = true;
-  $('#btnMixer').disabled = true; $('#btnAudio').disabled = true; $('#btnFinger').disabled = true; $('#mixerPop').hidden = true;
+  $('#partName').textContent = 'Part';
+  $('#btnPart').disabled = true; $('#btnSound').disabled = true; $('#btnFinger').disabled = true; $('#btnEdit').disabled = true; $('#mixerPop').hidden = true;
   $('#btnDraw').disabled = true; if (isFull()) setFullscreen(false);
   setReady(false); updateTime(0, 0);
-  renderPanel(); renderSelection(); syncTransportUi();
+  renderPanel(); renderSelection(); syncTransportUi(); renderWelcome();
 }
 
 /* ------------------------------------------------------------------ */
@@ -393,9 +432,10 @@ function showHelp(tab = null) {
   if (S.kind === 'pdf') { Pdf.showHelp(tab); return; }
   const groups = [
     ['Playing', [['Space', 'Play / pause'], ['Home', 'Back to the start (or loop start)'], ['[ and ]', 'Slower / faster by 5%']]],
+    ['Your recording', [[', and .', 'Cursor 20 ms earlier / later from the bar playing now on (synced recording)'], ['Shift', '+ click a bar the moment it starts playing: it starts there now (snaps to the beat)']]],
     ['Practice', [['L', 'Loop on/off. With bars selected: loop those bars'], ['C', 'Count-in on/off (also before every loop repeat)'], ['M', 'Metronome on/off (also over a recording)']]],
-    ['Bars & notes', [['N', 'Note on the selected bar'], ['Esc', 'Clear the selection']]],
-    ['Fingering', [['G', 'Fingering: click a note, type a finger; each digit saves and jumps to the next note'], ['+', 'Right after a digit: also show the string and fret (1 ‑A4). Other text: type it, then Enter']]],
+    ['Bars & notes', [['N', 'Note on the selected bar'], ['Esc', 'Clear the selection'], ['E', 'Edit notes: click a note, change it in the palette above it'], ['1–7 · 0', 'While editing: change the note (jianpu digit) · make it a rest, then go on to the next note'], ['← → · ↑ ↓', 'While editing: next / previous note · octave up / down'], ['Del', 'While editing: note → rest; on a rest, remove it']]],
+    ['Fingering', [['G', 'Fingering: click a note, type a finger; each digit saves and jumps to the next note'], ['← →', 'Next / previous note'], ['Backspace', 'In an empty box: back to the note before'], ['Del', 'Clear the label'], ['+', 'Right after a digit: also show the string and fret (1 ‑A4). Other text: type it, then Enter'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo labels, bar notes, sections and highlights']]],
     ['View & files', [['T', 'Staff: tab → both → notation'], ['J', 'Jianpu: off → added line → jianpu only'],['B', 'Play cursor: note → whole bar → off'], ['D', 'Drawing on/off (Ctrl+Z / Ctrl+Y: undo, redo)'], ['F', 'Follow cursor on/off'], ['Ctrl+P', 'Print or save as PDF'], ['Ctrl+O', 'Open a file'], ['?', 'Guide and shortcuts']]],
   ];
   const group = ([title, rows]) => h('div', {}, h('h4', {}, title),
@@ -431,10 +471,12 @@ async function setSource(mode, initial = false) {
     const bt = new alphaTab.model.BackingTrack();
     bt.rawAudioFile = new Uint8Array(a.data);
     S.score.backingTrack = bt;
+    applyRepeatSkips(rec.sync?.skips || []); // repeats this recording plays only once
     applySyncPoints();
     switchPlayerMode('audio');
   } else {
     S.score.backingTrack = undefined;
+    applyRepeatSkips([]);
     switchPlayerMode('synth');
   }
   rec.prefs.source = mode; saveSong();
@@ -462,6 +504,98 @@ function effectiveSyncPoints() {
   if (!(ratio > 0.25 && ratio < 4)) return pts;
   return [...pts, { barIndex: end.index, barOccurence: end.occ, barPosition: 1, millisecondOffset: Math.round(last.millisecondOffset + (end.endMs - lastT.startMs) * ratio) }];
 }
+/* Fixing the sync while practising, without opening the Sync window: with a synced recording, `,` and `.`
+   move the cursor 20 ms earlier / later from the bar playing now on, and Shift+click on a bar while it plays
+   says "this bar starts now". Every change is saved at once and can be undone in the Sync window's history. */
+const LiveSync = { el: null, bar: -1, total: 0, timer: 0 };
+function liveSyncPoints() {
+  const pts = S.song?.sync?.points;
+  return S.kind === 'tab' && S.source === 'audio' && recAudio() && pts?.length ? pts : null;
+}
+function liveSyncSay(msg) {
+  clearTimeout(LiveSync.timer);
+  if (!LiveSync.el?.isConnected) { LiveSync.el = h('div', { class: 'toast' }); $('#toasts').append(LiveSync.el); }
+  LiveSync.el.textContent = msg;
+  LiveSync.timer = setTimeout(() => { LiveSync.el?.remove(); LiveSync.el = null; LiveSync.bar = -1; LiveSync.total = 0; }, 2800);
+}
+function liveSyncApply() {
+  // alphaTab keeps the cursor's place in the tab and moves the recording to match: put the recording back,
+  // so the music plays on without a jump and the cursor moves instead
+  const el = recAudio(), t = el?.currentTime;
+  saveSong(); applySyncPoints(); S.api.updateSyncPoints?.(); S.beatMap = null;
+  if (el && t != null) el.currentTime = t;
+}
+/* Shift the point at index k and every later one by ms, keeping each bar at least 50 ms after the one before. */
+function liveSyncShift(pts, k, ms) {
+  const prev = k > 0 ? pts[k - 1].millisecondOffset : -Infinity;
+  if (pts[k].millisecondOffset + ms < Math.max(0, prev + 50)) return false;
+  for (let i = k; i < pts.length; i++) pts[i].millisecondOffset += ms;
+  return true;
+}
+function nudgeSync(ms) {
+  const pts = liveSyncPoints();
+  if (!pts) { if (S.source === 'audio') toast('Sync the recording first (Sound ▾ → Sync…), then , and . fine-tune it as it plays.'); return; }
+  const t = recAudio().currentTime * 1000;
+  let k = 0; while (k + 1 < pts.length && pts[k + 1].millisecondOffset <= t) k++;
+  if (!liveSyncShift(pts, k, ms)) { liveSyncSay(`Bar ${pts[k].barIndex + 1} can't start any earlier.`); return; }
+  if (LiveSync.bar !== k) { LiveSync.bar = k; LiveSync.total = 0; }
+  LiveSync.total += ms;
+  liveSyncApply();
+  const tot = LiveSync.total, word = tot < 0 ? 'earlier' : 'later';
+  liveSyncSay(tot ? `Cursor ${Math.abs(tot)} ms ${word} from bar ${pts[k].barIndex + 1} on (saved). , earlier · . later` : `Back where it was from bar ${pts[k].barIndex + 1}.`);
+}
+/* The recording's note attacks, for snapping Shift+click onto the beat. Read once per recording, the first time
+   Shift is pressed while it plays; returns them, or a promise while they are still being read. */
+const RecOnsets = { key: null, on: null, busy: null };
+function recordingOnsets() {
+  const key = audioKey();
+  if (RecOnsets.key === key) return RecOnsets.on || RecOnsets.busy;
+  RecOnsets.key = key; RecOnsets.on = null;
+  return RecOnsets.busy = (async () => {
+    const a = await DB.getAudio(key);
+    const buf = await new OfflineAudioContext(1, 1, 11025).decodeAudioData(a.data.slice(0));
+    const n = buf.length, ch = buf.numberOfChannels, data = new Float32Array(n);
+    for (let c = 0; c < ch; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / ch; }
+    const on = onsetEnvelope(data, buf.sampleRate);
+    if (RecOnsets.key === key) RecOnsets.on = on;
+    return on;
+  })().catch(err => { console.warn(err); return null; });
+}
+/* A click comes a little after the beat you heard (reaction time): the strongest note attack in the 0.35 s before
+   the click (or just after it), else the click itself. Seconds. */
+function snapClick(on, t) {
+  const a = Math.max(1, on.frame(t - 0.35)), b = Math.min(on.n - 2, on.frame(t + 0.05));
+  let best = -1, bv = on.strong * 0.5;
+  for (let i = a; i <= b; i++) if (on.env[i] > bv && on.env[i] >= on.env[i - 1] && on.env[i] >= on.env[i + 1]) { bv = on.env[i]; best = i; }
+  return best < 0 ? t : on.time(best);
+}
+/* Shift+click while the recording plays: the clicked bar starts at this moment of the recording. */
+function barStartsNow(e) {
+  if (!e.shiftKey || e.button !== 0 || !S.playing || S.fmode || Ink.on) return;
+  const pts = liveSyncPoints(), bl = S.api.boundsLookup; if (!pts || !bl) return;
+  const r = $('#at').getBoundingClientRect(), beat = beatAtPos(bl, e.clientX - r.left, e.clientY - r.top);
+  if (!beat) return;
+  e.preventDefault(); e.stopPropagation(); // keep alphaTab from jumping the playback to the clicked bar
+  const idx = beat.voice.bar.index, t = recAudio().currentTime * 1000;
+  let k = -1;
+  pts.forEach((p, i) => { if (p.barIndex === idx && (k < 0 || Math.abs(p.millisecondOffset - t) < Math.abs(pts[k].millisecondOffset - t))) k = i; });
+  if (k < 0) { liveSyncSay(`Bar ${idx + 1} has no sync mark. Use , and . to move the cursor instead.`); return; }
+  const on = recordingOnsets(), ready = on && !(on instanceof Promise);
+  const at = ready ? Math.round(snapClick(on, t / 1000) * 1000) : Math.round(t);
+  const ms = at - pts[k].millisecondOffset;
+  if (!liveSyncShift(pts, k, ms)) { liveSyncSay(`Bar ${idx + 1} can't start before bar ${pts[k - 1].barIndex + 1}.`); return; }
+  LiveSync.bar = k; LiveSync.total = 0;
+  liveSyncApply();
+  const say = (when, moved, snapped) => liveSyncSay(`Bar ${idx + 1} now starts at ${fmtTimeFine(when / 1000)}${snapped ? ', on the beat' : ''} (${Math.abs(moved) < 1000 ? `${moved < 0 ? '−' : '+'}${Math.abs(moved)} ms` : `${moved < 0 ? '−' : '+'}${(Math.abs(moved) / 1000).toFixed(2)} s`}; later bars too). , and . fine-tune it.`);
+  say(at, ms, ready && at !== Math.round(t));
+  // the attacks were still being read: snap it once they are, unless the marker was changed again meanwhile
+  if (!ready && on) on.then(o => {
+    if (!o || pts !== S.song?.sync?.points || pts[k].millisecondOffset !== at) return;
+    const at2 = Math.round(snapClick(o, at / 1000) * 1000);
+    if (at2 === at || !liveSyncShift(pts, k, at2 - at)) return;
+    liveSyncApply(); say(at2, ms + at2 - at, true);
+  });
+}
 /* Every bar in the order it is played (repeats unrolled), with its start/end time at the tab's own tempo. */
 function playbackTimeline() {
   const mf = new alphaTab.midi.MidiFile();
@@ -477,7 +611,7 @@ function playbackTimeline() {
       tempo = c.tempo;
     }
     ms += (m.end - cur) * 60000 / (tempo * 960);
-    out.push({ index: i, occ: occ[i], startMs, endMs: ms });
+    out.push({ index: i, occ: occ[i], startMs, endMs: ms, startTick: m.start, endTick: m.end });
   }
   return out;
 }
@@ -493,7 +627,7 @@ function syncTransportUi() {
   if (S.kind === 'pdf') { $('#recMenu').hidden = true; Pdf.syncUi(); return; } // PDF mode hides the recording name (CSS)
   const p = S.song?.prefs;
   const speed = p?.speed ?? 100;
-  $('#btnSpeed').innerHTML = `<span class="long">Speed </span>${speed}%`;
+  S.bpmShown = null; updateBpm();
   $('#speedRange').value = speed; $('#speedVal').textContent = speed + '%';
   $$('#speedChips button').forEach(b => b.classList.toggle('on', +b.dataset.v === speed));
   $('#btnLoop').classList.toggle('on', !!p?.loop);
@@ -503,16 +637,13 @@ function syncTransportUi() {
     : (S.sel ? `Loop ${barName(S.sel.start, S.sel.end).toLowerCase()} (L)` : 'Loop the whole song, or select bars first to loop just those (L)');
   $('#btnCountIn').classList.toggle('on', !!p?.countIn);
   $('#btnMetro').classList.toggle('on', !!p?.metronome);
-  const hasAudio = !!S.song?.audioName;
-  $('#srcAudio').disabled = !hasAudio;
-  $$('#sourceSeg button').forEach(b => b.classList.toggle('on', b.dataset.src === S.source));
-  $('#audioLabel').textContent = hasAudio ? 'Sync…' : '+ Recording';
-  $('#btnAudio').title = hasAudio ? `Line up “${S.song.audioName}” with the tab, or replace it` : 'Add an MP3 of the song and line it up with the tab';
-  // the Recording half of the toggle shows the recording's name and opens the list of the song's recordings
-  const cur = activeRecording();
-  $('#recName').textContent = cur ? recLabel(cur.name) : 'Recording';
-  $('#recCaret').hidden = !cur;
-  $('#srcAudio').title = cur ? `Playing with “${recLabel(cur.name)}”. Click to pick another recording or add one` : '';
+  // the Sound button names what you hear; its menu switches, adds and lines up recordings
+  const cur = activeRecording(), rec = S.source === 'audio' && cur;
+  const unsynced = !!rec && !S.song?.sync?.points?.length;
+  $('#soundName').textContent = rec ? recLabel(cur.name) : 'Synth';
+  $('#btnSound').classList.toggle('unsynced', unsynced); // the orange dot: not lined up with the tab yet
+  $('#btnSound').title = rec ? `Playing your recording “${recLabel(cur.name)}”${unsynced ? ' (not synced yet: Sync… in this menu lines it up)' : ''}. Switch to the synth, pick another recording, add one, or Sync…`
+    : cur ? 'Playing the built-in instruments. Switch to your recording, add another, or Sync…' : 'Playing the built-in instruments. Add a recording of the song to play along with';
   if (!$('#recMenu').hidden) renderRecMenu();
   const isAudio = S.source === 'audio', none = !S.song;
   $('#btnCountIn').disabled = none; $('#btnMetro').disabled = none;
@@ -520,10 +651,59 @@ function syncTransportUi() {
   $('#btnCountIn').title = `One bar of clicks before playing${isAudio ? ', at the recording’s tempo,' : ''} and before every loop repeat (C)`;
   $('#btnMetro').title = isAudio ? 'Metronome click over the recording, on the synced beats (M)' : 'Metronome click while playing (M)';
 }
-function setSpeed(v) {
+/* The tempo written in the score at the start of a bar (quarter notes per minute). */
+function tabTempoAt(bar) {
+  const mbs = S.score?.masterBars; if (!mbs?.length) return 0;
+  if (S.tempoCache?.score !== S.score) {
+    let t = S.score.tempo || 120;
+    const at = mbs.map(mb => {
+      const a = mb.tempoAutomations || [], start = a.length && a[0].ratioPosition === 0 ? a[0].value : t;
+      for (const x of a) t = x.value;
+      return start;
+    });
+    S.tempoCache = { score: S.score, at };
+  }
+  return S.tempoCache.at[clamp(bar, 0, mbs.length - 1)];
+}
+/* The tempo you hear now, in BPM: the score's tempo at the bar playing (with a synced recording, how fast the
+   recording actually plays that bar), times the speed. speed = null: at 100%. */
+function currentBpm(speed = S.song?.prefs.speed ?? 100) {
+  if (S.kind !== 'tab' || !S.score) return 0;
+  let tl; try { tl = timelineCached(); } catch { return 0; }
+  if (!tl.length) return 0;
+  const tick = S.curTick || 0;
+  let k = tl.findIndex(b => tick < b.endTick); if (k < 0) k = tl.length - 1;
+  let bpm = tabTempoAt(tl[k].index);
+  if (S.source === 'audio' && (S.song.sync?.points?.length || 0) >= 2) {
+    const b = recordingBeats().bars[k], rec = b ? b.a1 - b.a0 : 0, tab = (tl[k].endMs - tl[k].startMs) / 1000;
+    if (rec > 0 && tab > 0) bpm *= tab / rec;
+  }
+  return bpm * (speed ?? 100) / 100;
+}
+/* Speed and Metronome show the tempo you hear (updated as the tempo changes while playing). */
+function updateBpm() {
+  if (S.kind !== 'tab' || !S.song) return;
+  const speed = S.song.prefs.speed ?? 100, bpm = Math.round(currentBpm(speed));
+  const key = speed + '|' + bpm;
+  if (S.bpmShown === key) return;
+  S.bpmShown = key;
+  const q = bpm ? ` ♩=${bpm}` : '';
+  $('#btnSpeed').innerHTML = `<span class="long">Speed </span>${speed}%` + (bpm ? `<span class="long bpm"> ·${q}</span>` : '');
+  $('#btnMetro').innerHTML = `<span class="long">Metronome${q}</span><span class="short">♩</span>`;
+  const inp = $('#speedBpm'); if (inp && document.activeElement !== inp) inp.value = bpm || '';
+}
+/* Type a tempo in the speed popup: the speed that plays the current bar at that BPM. */
+function setBpm(v) {
+  const base = currentBpm(100);
+  if (!(v > 0) || !base) return;
+  setSpeed(v / base * 100, true);
+  const got = Math.round(currentBpm());
+  if (got !== Math.round(v)) toast(`Speed goes from 25% to 150%: closest is ♩=${got}.`);
+}
+function setSpeed(v, exact = false) {
   if (!S.song) return;
   if (S.kind === 'pdf') { Pdf.setSpeed(v); return; }
-  v = clamp(Math.round(v / 5) * 5, 25, 150);
+  v = clamp(exact ? Math.round(v) : Math.round(v / 5) * 5, 25, 150);
   S.song.prefs.speed = v; S.api.playbackSpeed = v / 100; saveSong(); syncTransportUi();
 }
 function togglePref(key) {
@@ -596,17 +776,60 @@ function clearSelection() {
   renderSelection(); drawOverlay(); syncTransportUi();
 }
 const barName = (s, e) => s === e ? `Bar ${s + 1}` : `Bars ${s + 1}–${e + 1}`;
-function renderSelection() {
-  if (S.kind === 'pdf') { Pdf.renderSelection(); return; }
-  for (const id of ['#actNote', '#actSection', '#actLoop']) { $(id).hidden = false; $(id).disabled = false; }
-  const has = !!S.sel;
-  $('#selLabel').textContent = has ? barName(S.sel.start, S.sel.end) + ' selected' : 'Click a bar to select it';
-  $('#selHint').hidden = has;
-  $('#selActions').hidden = !has; $('#selClear').hidden = !has;
-  if (has) {
-    const note = S.song.notes.find(n => n.bar === S.sel.start);
-    $('#actNote').textContent = note && S.sel.start === S.sel.end ? '✎ Edit note' : '✎ Note';
+/* In fingering or drawing mode, the panel's top card shows that mode's tips instead of the bar selection. */
+function modeHint() {
+  const m = Ink.on && S.song ? 'draw' : S.fmode ? 'finger' : S.emode ? 'edit' : null;
+  $('#selCard').classList.toggle('mode', !!m);
+  if (!m) return false;
+  $('#selCard').hidden = false; // a mode's tips always show
+  $('#selLabel').textContent = m === 'draw' ? 'Drawing' : m === 'edit' ? 'Editing notes' : 'Fingering';
+  $('#selHint').hidden = false;
+  if (m === 'edit') {
+    $('#selHint').replaceChildren('Click a note: a palette opens above it to change the note or its length, tie it (⌒), add a note before or after or a chord note, or delete it (it becomes a rest). ▶ Bar plays the bar. Lengths keep the bar full. Typing 1–7 or 0 moves on to the next note; ← →, ↑ ↓ octave, Del. Ctrl+Z undoes. Press Edit or E again when finished.',
+      ...(S.song?.fileOrig ? [h('br'), h('button', { class: 'linkbtn', onclick: editRestoreOriginal }, 'Go back to the original file')] : []));
+    $('#selClear').hidden = true;
+    return true;
   }
+  $('#selHint').textContent = m === 'draw'
+    ? 'Draw with a pen or the mouse; the tools are in the bar at the left of the sheet. Ctrl+Z undoes, Ctrl+Y redoes. Press D or ✓ when done.'
+    : 'Click a note, then type a finger: it saves and moves to the next note. Click any label to change it, Ctrl+Z undoes. Press Done or Esc when finished.';
+  $('#selClear').hidden = true;
+  return true;
+}
+/* The "Click a bar to select it" card is a first-time tip: after your first selection it only shows what is selected. */
+function selTipSeen(has) {
+  if (has && !Prefs.get('selTipSeen', false)) Prefs.set('selTipSeen', true);
+  $('#selCard').hidden = !has && Prefs.get('selTipSeen', false);
+}
+function renderSelection() {
+  if (modeHint()) return;
+  if (S.kind === 'pdf') { Pdf.renderSelection(); return; }
+  const has = !!S.sel;
+  $('#selHint').textContent = 'Drag across bars to select several. A toolbar appears right above them.';
+  $('#selLabel').textContent = has ? barName(S.sel.start, S.sel.end) + ' selected' : 'Click a bar to select it';
+  $('#selHint').hidden = has; $('#selClear').hidden = !has;
+  selTipSeen(has);
+}
+/* Ctrl+Z / Ctrl+Y: undo or redo the last change to labels, bar notes, sections or highlights, and redraw. */
+function undoMarks(redo = false) {
+  if (S.fedit && !S.fmode) S.fedit = null; // a label box open for one edit closes (digits typed in it are already saved)
+  const r = stepHistory(redo);
+  if (!r) { toast(redo ? 'Nothing to redo' : 'Nothing to undo'); return; }
+  if (S.kind === 'pdf') { Pdf.clearSelection(); Pdf.draw(); Pdf.renderPanel(); }
+  else {
+    // in fingering mode, the box moves to the label that changed, so you can carry on from there
+    if (S.fmode && r.what === 'label') {
+      const ids = list => new Map((list[0] || []).map(f => [f.id, f.text]));
+      const a = ids(r.before), b = ids(r.after);
+      const f = (r.after[0] || []).find(x => a.get(x.id) !== x.text) || (r.before[0] || []).find(x => !b.has(x.id));
+      S.fedit = f ? { track: f.track, staff: f.staff ?? 0, bar: f.bar, voice: f.voice, beat: f.beat, string: strOf(f.string), ...(f.pitch != null ? { pitch: f.pitch } : {}) } : null;
+      S.lastFing = null;
+    }
+    if (S.sel && S.sel.end >= (S.score?.masterBars.length || 0)) S.sel = null;
+    ensureLabelSpace(); drawOverlay(); renderPanel(); renderSelection();
+  }
+  refreshLibraryList();
+  toast(`${redo ? 'Redid' : 'Undid'} ${r.what} change · Ctrl+${redo ? 'Z undoes' : 'Y redoes'} it`);
 }
 async function addOrEditNote(bar) {
   const rec = S.song; const existing = rec.notes.find(n => n.bar === bar);
@@ -655,9 +878,15 @@ function drawOverlay() {
   if (S.kind === 'pdf') return;
   const host = $('#at'); if (!host || !S.song || !S.api?.boundsLookup) return;
   let ov = $('.ov', host);
-  if (!ov) { ov = h('div', { class: 'ov' }); host.append(ov); ov.addEventListener('mousedown', fingerClick); }
+  if (!ov) {
+    ov = h('div', { class: 'ov' }); host.append(ov);
+    ov.addEventListener('mousedown', fingerClick);
+    ov.addEventListener('mousedown', editClick);
+    ov.addEventListener('mousemove', fingerHover); ov.addEventListener('mouseleave', () => $('.fing-ring.hover', ov)?.remove());
+  }
   ov.innerHTML = '';
   ov.classList.toggle('fmode', !!S.fmode);
+  ov.classList.toggle('emode', !!S.emode);
   const bl = S.api.boundsLookup;
   const rec = S.song;
   const showLabels = showLabelsNow(), lsc = S.api.settings.display.scale;
@@ -691,8 +920,10 @@ function drawOverlay() {
       }
       const n = notesByBar.get(i);
       if (n && showLabels) {
-        const bn = h('div', { class: 'bar-note', style: `left:${r.x + 3}px;top:${below + (fingRow ? 10 + labelRow() * Math.max(1, labelStack(lastStaff())) : 5) * lsc}px;max-width:${Math.max(60, r.w - 6)}px;-webkit-line-clamp:${NOTE_LINES}`, title: 'Click to edit' }, n.text);
-        stopAt(bn); bn.addEventListener('click', () => addOrEditNote(i));
+        // dx / dy: where you dragged it, from its usual place under the bar (at zoom 100%), so it follows the bar
+        const top = below + (fingRow ? 10 + labelRow() * Math.max(1, labelStack(lastStaff())) : 5) * lsc;
+        const bn = h('div', { class: 'bar-note' + (n.dx || n.dy ? ' moved' : ''), style: `left:${r.x + 3 + (n.dx || 0) * lsc}px;top:${top + (n.dy || 0) * lsc}px;max-width:${Math.max(60, r.w - 6)}px;-webkit-line-clamp:${NOTE_LINES}`, title: 'Click to edit · drag to move' + (n.dx || n.dy ? ' · double-click to put it back' : '') }, n.text);
+        stopAt(bn); noteDrag(bn, n, i, lsc);
         ov.append(bn);
       } else if (n) {
         const m = h('div', { class: 'note-mark', style: `left:${r.x + r.w - 22}px;top:${r.y - 18}px`, title: '' }, '✎');
@@ -711,30 +942,23 @@ function drawOverlay() {
   const rows = labelRowsOf(S.fedit ? [...shown, S.fedit] : shown);
   for (const f of shown) {
     const p = fingerPos(f, bottoms, rows.get(f)); if (!p) continue;
-    const el = h('div', { class: 'fing', style: `left:${p.x}px;top:${p.y}px` }, ...fingerContent(f.text, p.note));
-    el.addEventListener('mousedown', e => { if (!S.fmode) return; e.preventDefault(); e.stopPropagation(); openFingerEdit(f); });
+    const el = h('div', { class: 'fing', style: `left:${p.x}px;top:${p.y}px`, title: S.fmode ? '' : 'Click to change this label' }, ...fingerContent(f.text, p.note));
+    // a click on a label edits it, also outside fingering mode (then just that one label)
+    el.addEventListener('mousedown', e => { if (e.button !== 0 || Ink.on || S.emode) return; e.preventDefault(); e.stopPropagation(); openFingerEdit(f, !S.fmode); });
     ov.append(el);
   }
   if (S.fedit) {
     const p = fingerPos(S.fedit, bottoms, rows.get(S.fedit));
     if (p) {
-      const existing = rec.fingers.find(f => sameNote(f, S.fedit));
-      const inp = h('input', { type: 'text', class: 'fing-edit', style: `left:${p.x}px;top:${p.y - 2}px`, value: existing?.text || '', placeholder: '1', title: 'A digit saves and goes to the next note · + then adds the string and fret (or the note name) to it · other text: type it and press Enter · Esc: stop · empty removes the label' });
-      stopAt(inp);
-      inp.addEventListener('keydown', e => {
-        // one key per note: a digit typed into an empty (or fully selected) box saves at once and moves on
-        const whole = inp.value === '' || (inp.selectionStart === 0 && inp.selectionEnd === inp.value.length);
-        const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
-        if (plain && whole && /^[0-9]$/.test(e.key)) { e.preventDefault(); inp.value = e.key; fingerStep(1); }
-        else if (plain && whole && e.key === '+' && S.lastFing) { e.preventDefault(); togglePlus(S.lastFing); }
-        else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); fingerStep(e.shiftKey ? -1 : 1); }
-        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const from = S.fedit; commitFinger(inp.value); S.fedit = null; S.lastFing = null; drawOverlay(); offerRiffCopy(from.bar); }
-      });
-      ov.append(inp);
-      requestAnimationFrame(() => { if (!inp.isConnected) return; inp.focus(); inp.select(); inp.scrollIntoView({ block: 'nearest' }); });
+      ov.append(...fingerEditBox(p));
+      // focus the box now, not on the next frame, so keys typed quickly from note to note aren't lost
+      const inp = $('.fing-edit', ov);
+      inp.focus({ preventScroll: true }); inp.select();
+      requestAnimationFrame(() => { if (inp.isConnected) inp.scrollIntoView({ block: 'nearest' }); });
     }
   }
-  if (selBox) ov.append(floatingToolbar(selBox, host.clientWidth));
+  if (selBox && !S.emode) ov.append(floatingToolbar(selBox, host.clientWidth));
+  drawNotePalette(ov);
   // Size the room under each line to the tallest bar note actually drawn (the first layout only guesses).
   const bns = $$('.bar-note', ov);
   const measured = bns.length ? Math.ceil(Math.max(...bns.map(e => e.offsetHeight)) / lsc) : 0;
@@ -810,6 +1034,39 @@ function floatingToolbar(r, hostW) {
   fb.style.top = top + 'px';
   return fb;
 }
+/* A bar note can be dragged anywhere; it keeps that spot relative to its bar. A click edits it, a double-click
+   puts it back under the bar (so does dropping it near there). */
+function noteDrag(el, n, bar, sc) {
+  let st = null, moved = false, timer = 0;
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || Ink.on) return;
+    st = { x: e.clientX, y: e.clientY }; moved = false;
+    el.setPointerCapture?.(e.pointerId);
+  });
+  el.addEventListener('pointermove', e => {
+    if (!st) return;
+    const dx = e.clientX - st.x, dy = e.clientY - st.y;
+    if (!moved && Math.hypot(dx, dy) < 4) return;
+    moved = true; el.classList.add('dragging'); el.style.transform = `translate(${dx}px,${dy}px)`;
+  });
+  el.addEventListener('pointerup', e => {
+    const s = st; st = null; if (!s || !moved) return;
+    let dx = (n.dx || 0) + (e.clientX - s.x) / sc, dy = (n.dy || 0) + (e.clientY - s.y) / sc;
+    if (Math.hypot(dx, dy) < 10) dx = dy = 0; // dropped near its usual place: back home
+    if (dx || dy) { n.dx = Math.round(dx); n.dy = Math.round(dy); } else { delete n.dx; delete n.dy; }
+    saveSong(); drawOverlay();
+  });
+  el.addEventListener('pointercancel', () => { st = null; if (moved) drawOverlay(); });
+  el.addEventListener('click', () => {
+    if (moved) { moved = false; return; }
+    clearTimeout(timer); timer = setTimeout(() => addOrEditNote(bar), 250); // wait: it may be a double-click
+  });
+  el.addEventListener('dblclick', () => {
+    clearTimeout(timer);
+    if (n.dx || n.dy) { delete n.dx; delete n.dy; saveSong(); drawOverlay(); }
+    else addOrEditNote(bar);
+  });
+}
 function stopAt(el) { for (const ev of ['mousedown', 'pointerdown', 'mouseup', 'pointerup', 'touchstart']) el.addEventListener(ev, e => e.stopPropagation()); }
 
 /* ------------------------------------------------------------------ */
@@ -859,9 +1116,6 @@ function deleteNote(n) {
   saveSong(); renderPanel(); renderSelection(); drawOverlay(); ensureLabelSpace();
 }
 function renderSwatchesAndLegend() {
-  const sw = $('#swatches'); sw.innerHTML = '';
-  COLORS.forEach((c, i) => sw.append(h('button', { class: 'sw', style: `background:${c.c}`, title: `Highlight: ${S.colorLabels[i]}`, onclick: () => setHighlight(c.c) })));
-  sw.append(h('button', { class: 'sw clear', title: 'Remove highlight', onclick: () => setHighlight(null) }, '✕'));
   const lg = $('#legend'); lg.innerHTML = '';
   COLORS.forEach((c, i) => {
     const inp = h('input', { type: 'text', value: S.colorLabels[i], title: 'Click to rename this colour' });
@@ -877,23 +1131,28 @@ function openMixer() {
   const pop = $('#mixerPop');
   if (!pop.hidden) { pop.hidden = true; return; }
   renderMixer();
-  const r = $('#btnMixer').getBoundingClientRect();
+  const r = $('#btnPart').getBoundingClientRect();
   pop.style.top = (r.bottom + 6) + 'px';
-  pop.style.left = clamp(r.right - 340, 8, innerWidth - 348) + 'px';
+  pop.style.left = clamp(r.left, 8, innerWidth - 348) + 'px';
   pop.hidden = false;
 }
 function renderMixer() {
   const pop = $('#mixerPop'); pop.innerHTML = '';
   const p = S.song.prefs, api = S.api;
+  const partBtn = (t, i) => h('button', { class: 'name pick' + (i === S.trackIdx ? ' cur' : ''), title: i === S.trackIdx ? 'On screen now' : 'Show this part', onclick: () => pickTrack(i) }, trackLabel(t, i));
   if (S.source === 'audio') {
+    if (S.score.tracks.length > 1) {
+      pop.append(h('h4', {}, 'Parts'), h('p', { class: 'muted small mix-hint' }, 'Click a part to show it.'));
+      S.score.tracks.forEach((t, i) => pop.append(h('div', { class: 'mix-row', style: 'grid-template-columns:1fr' }, partBtn(t, i))));
+    }
     pop.append(h('h4', {}, 'Recording'));
     const vol = h('input', { type: 'range', min: 0, max: 1.5, step: 0.05, value: p.recVol ?? 1 });
     vol.addEventListener('input', () => { p.recVol = +vol.value; api.masterVolume = p.recVol; saveSong(); });
     pop.append(h('div', { class: 'mix-row', style: 'grid-template-columns:1fr 120px' }, h('span', { class: 'name' }, S.song.audioName), vol));
-    pop.append(h('p', { class: 'muted small' }, 'Per-instrument mute/solo works with the Synth sound. Switch to Synth at the bottom to use it.'));
+    pop.append(h('p', { class: 'muted small' }, 'Per-instrument mute/solo works with the Synth sound. Switch to Synth in the Sound menu (bottom right) to use it.'));
     return;
   }
-  pop.append(h('h4', {}, 'Instruments'));
+  pop.append(h('h4', {}, 'Parts'), h('p', { class: 'muted small mix-hint' }, 'Click a part to show it. M mutes it, S plays it alone.'));
   S.score.tracks.forEach((t, i) => {
     const m = p.mixer[i] ??= { m: false, s: false, v: 1 };
     const mb = h('button', { class: 'ms m' + (m.m ? ' on' : ''), title: 'Mute' }, 'M');
@@ -902,7 +1161,7 @@ function renderMixer() {
     mb.onclick = () => { m.m = !m.m; api.changeTrackMute([t], m.m); mb.classList.toggle('on', m.m); saveSong(); };
     sb.onclick = () => { m.s = !m.s; api.changeTrackSolo([t], m.s); sb.classList.toggle('on', m.s); saveSong(); };
     vol.addEventListener('input', () => { m.v = +vol.value; api.changeTrackVolume([t], m.v); saveSong(); });
-    pop.append(h('div', { class: 'mix-row' }, h('span', { class: 'name' + (i === S.trackIdx ? ' cur' : ''), title: trackLabel(t, i) }, trackLabel(t, i)), mb, sb, vol));
+    pop.append(h('div', { class: 'mix-row' }, partBtn(t, i), mb, sb, vol));
   });
   const mv = h('input', { type: 'range', min: 0, max: 1.5, step: 0.05, value: p.masterVol ?? 1 });
   mv.addEventListener('input', () => { p.masterVol = +mv.value; api.masterVolume = p.masterVol; saveSong(); });
@@ -944,7 +1203,8 @@ function setZoom(z) {
 }
 function wireUi() {
   const api = S.api;
-  for (const id of ['#btnOpen', '#btnOpen2', '#btnOpen3']) $(id).onclick = () => $('#fileInput').click();
+  for (const id of ['#btnOpen2', '#btnOpen3']) $(id).onclick = () => $('#fileInput').click();
+  $('#btnSample').onclick = openSample;
   $('#fileInput').onchange = e => { handleFiles(e.target.files); e.target.value = ''; };
   $('#audioInput').onchange = e => { const files = [...e.target.files]; e.target.value = ''; addRecordings(files); };
   $('#audioInput').addEventListener('cancel', () => { S.audioReplace = false; });
@@ -979,17 +1239,9 @@ function wireUi() {
   $('#btnSettings').onclick = () => { $('#viewPop').hidden = true; showHelp('settings'); };
   syncViewUi();
 
-  $('#trackSelect').onchange = e => {
-    S.trackIdx = +e.target.value;
-    if (S.song) { S.song.prefs.track = S.trackIdx; saveSong(); }
-    applyStaveProfile(false);
-    if (S.fmode) setFingerMode(false, true);
-    ensureLabelSpace(false);
-    api.renderTracks([S.score.tracks[S.trackIdx]]);
-    if (!$('#mixerPop').hidden) renderMixer();
-  };
-  $('#btnMixer').onclick = e => { e.stopPropagation(); openMixer(); };
+  $('#btnPart').onclick = e => { e.stopPropagation(); openMixer(); };
   $('#btnFinger').onclick = () => setFingerMode(!S.fmode);
+  $('#btnEdit').onclick = () => setEditMode(!S.emode);
   $('#btnLabels').onclick = toggleLabels;
   $('#btnInk').onclick = toggleInkShown;
   $('#btnDraw').onclick = () => setDrawMode(!Ink.on);
@@ -1013,22 +1265,16 @@ function wireUi() {
   for (const v of [50, 60, 75, 90, 100, 110]) chips.append(h('button', { 'data-v': v, onclick: () => setSpeed(v) }, v + '%'));
   $('#btnSpeed').onclick = e => { e.stopPropagation(); $('#speedPop').hidden = !$('#speedPop').hidden; };
   $('#speedRange').addEventListener('input', e => setSpeed(+e.target.value));
+  const bpmIn = $('#speedBpm');
+  bpmIn.addEventListener('change', () => { setBpm(+bpmIn.value); bpmIn.blur(); });
+  bpmIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); bpmIn.blur(); } if (e.key === 'Escape') { S.bpmShown = null; bpmIn.blur(); updateBpm(); } e.stopPropagation(); });
   $('#btnLoop').onclick = loopButton;
   $('#btnCountIn').onclick = () => togglePref('countIn');
   $('#btnMetro').onclick = e => S.kind === 'pdf' ? Pdf.tempoPop(e) : togglePref('metronome');
-  $$('#sourceSeg button').forEach(b => b.onclick = () => {
-    if (b.disabled) return;
-    if (S.kind === 'pdf') Pdf.setSource(b.dataset.src === 'audio' ? 'audio' : 'click');
-    else if (b.dataset.src === 'audio' && S.song?.recordings?.length) toggleRecMenu(); // pick which recording
-    else if (b.dataset.src !== S.source) setSource(b.dataset.src);
-  });
-  $('#btnAudio').onclick = () => { if (S.song?.audioName) openSync(); else pickRecording(false); };
+  $('#btnSound').onclick = e => { e.stopPropagation(); toggleRecMenu(); };
 
   // selection panel
   $('#selClear').onclick = clearSelection;
-  $('#actNote').onclick = () => S.kind === 'pdf' ? Pdf.addNote() : S.sel && addOrEditNote(S.sel.start);
-  $('#actSection').onclick = addSection;
-  $('#actLoop').onclick = () => S.kind === 'pdf' ? Pdf.loopButton() : S.sel && setSelection(S.sel.start, S.sel.end, { loop: true, seek: true });
   renderSwatchesAndLegend();
   syncTransportUi();
   Pdf.wire();
@@ -1036,12 +1282,12 @@ function wireUi() {
   // close popovers on outside click
   document.addEventListener('mousedown', e => {
     if (!e.target.closest('#speedPop,#btnSpeed')) $('#speedPop').hidden = true;
-    if (!e.target.closest('#mixerPop,#btnMixer')) $('#mixerPop').hidden = true;
+    if (!e.target.closest('#mixerPop,#btnPart')) $('#mixerPop').hidden = true;
     if (!e.target.closest('#viewPop,#btnView')) $('#viewPop').hidden = true;
     if (!e.target.closest('#tempoPop,#btnMetro')) $('#tempoPop').hidden = true;
-    if (!e.target.closest('#recMenu,#srcAudio')) $('#recMenu').hidden = true;
+    if (!e.target.closest('#recMenu,#btnSound')) $('#recMenu').hidden = true;
   });
-  $('#modalBack').addEventListener('mousedown', e => { if (e.target.id === 'modalBack') Modal.close(); });
+  $('#modalBack').addEventListener('mousedown', e => { if (e.target.id === 'modalBack') Modal.dismiss(); });
 
   // drag & drop anywhere
   let dragDepth = 0;
@@ -1054,10 +1300,14 @@ function wireUi() {
   addEventListener('keydown', e => {
     if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); $('#fileInput').click(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p' && S.kind === 'tab' && S.score && !Modal.isOpen) { e.preventDefault(); openPrint(); return; }
-    if (Modal.isOpen) { if (e.key === 'Escape') Modal.close(); return; }
+    if (Modal.isOpen) { if (e.key === 'Escape') Modal.dismiss(); return; }
     if (e.target.matches('input[type=text],input[type=search],textarea,select')) return;
     if (e.key === '?') { showHelp(); return; }
+    if (e.key === 'Shift' && S.playing && liveSyncPoints()) recordingOnsets(); // ready for Shift+click
     if (inkKey(e)) return;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key) && S.song && S.emode) { e.preventDefault(); editUndo(e.key.toLowerCase() === 'y' || e.shiftKey); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key) && S.song) { e.preventDefault(); undoMarks(e.key.toLowerCase() === 'y' || e.shiftKey); return; }
+    if (S.kind === 'tab' && editKey(e)) { e.preventDefault(); return; }
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (S.kind === 'pdf' && S.song) { Pdf.key(e); return; }
     if (e.key === 't' || e.key === 'T') { cycleStaffMode(); return; }
@@ -1065,6 +1315,8 @@ function wireUi() {
     if (e.key === 'f' || e.key === 'F') { toggleFollow(); return; }
     if (!S.song) return;
     if (e.key === 'g' || e.key === 'G') { setFingerMode(!S.fmode); return; }
+    if ((e.key === 'e' || e.key === 'E') && S.kind === 'tab') { setEditMode(!S.emode); return; }
+    if (e.key === 'Escape' && S.emode) { setEditMode(false); return; }
     if (e.key === 'b' || e.key === 'B') { cycleCursorMode(); return; }
     if (e.key === 'Escape' && S.fmode) { setFingerMode(false); return; }
     switch (e.key) {
@@ -1077,6 +1329,8 @@ function wireUi() {
       case '[': setSpeed(S.song.prefs.speed - 5); break;
       case ']': setSpeed(S.song.prefs.speed + 5); break;
       case 'n': case 'N': if (S.sel) { e.preventDefault(); addOrEditNote(S.sel.start); } break;
+      case ',': nudgeSync(-20); break;
+      case '.': nudgeSync(20); break;
     }
   });
   let wasNarrow = innerWidth <= 820;

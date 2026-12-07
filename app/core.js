@@ -5,10 +5,15 @@
      practice.js    count-in, metronome over a recording, play / pause
      app.js         start-up, opening songs, view, sound source, transport, selection, overlay, panel, mixer, UI wiring
      fingering.js   fingering labels and the room under each line
+     noteedit.js    Edit mode: changing the notes of the score itself
+     align.js       lining a recording up with the tab by pitch (for auto-sync)
      recordings.js  several recordings per song, recording analysis, the Sync window
      library.js     library drawer, backup export / import, labels files
      print.js       print / save as PDF
      pdf.js         PDF score mode
+     settings.js    Settings: theme, colours, highlight opacity, fonts, sizes
+     guide.js       the ? window: guide and keyboard shortcuts
+     draw.js        drawing on the sheet, fullscreen
      boot.js        loads alphaTab and starts the app (last, so every file is ready)
    Only boot.js runs anything at load time apart from defining things, so the order only matters for
    definitions used at load time: makeClicker (practice.js) is used by pdf.js. */
@@ -66,10 +71,12 @@ const Modal = {
     for (const id of ['#viewPop', '#speedPop', '#mixerPop', '#tempoPop', '#recMenu']) { const el = $(id); if (el) el.hidden = true; }
     const m = $('#modal'); m.innerHTML = ''; m.className = 'modal' + (size ? ' ' + (size === true ? 'wide' : size) : '');
     m.append(...[content].flat());
-    $('#modalBack').hidden = false;
+    $('#modalBack').hidden = false; Modal.guard = null;
     const f = m.querySelector('textarea,input[type=text]'); if (f) setTimeout(() => { f.focus(); f.select?.(); }, 30);
   },
-  close() { $('#modalBack').hidden = true; $('#modal').innerHTML = ''; Modal.onClose?.(); Modal.onClose = null; },
+  close() { $('#modalBack').hidden = true; $('#modal').innerHTML = ''; Modal.guard = null; Modal.onClose?.(); Modal.onClose = null; },
+  // a click beside the window or Esc: a window with unsaved work (guard() gives a reason) stays open
+  dismiss() { const why = Modal.guard?.(); if (why) toast(why); else Modal.close(); },
   get isOpen() { return !$('#modalBack').hidden; },
 };
 function askText({ title, label, value = '', multiline = false, okText = 'Save', deleteText = null }) {
@@ -194,6 +201,7 @@ function saveSong() {
   clearTimeout(S.saveTimer);
   const rec = S.song;
   rec.modified = Date.now();
+  trackHistory(rec);
   // the recording in use lives in rec.audioName / rec.sync; keep its entry in the list up to date
   const cur = activeRecording(rec);
   if (cur) { cur.name = rec.audioName || cur.name; cur.sync = rec.sync; }
@@ -208,4 +216,36 @@ function flushSave() {
   if (rec) DB.putSong(rec).catch(e => toast('Could not save: ' + e.message, true));
 }
 addEventListener('pagehide', flushSave);
+
+/* Undo and redo (Ctrl+Z / Ctrl+Y) for what you add to a song: fingering labels, bar notes, sections, highlights
+   (and a PDF's boxes and notes). Every save compares them with how they were at the last save; a change keeps the
+   old state as one undo step. Drawings have their own undo, see draw.js. Kept until you open another song. */
+const MARK_KEYS = ['fingers', 'notes', 'sections', 'highlights', 'boxes'];
+const MARK_NAMES = { fingers: 'label', notes: 'note', sections: 'section', highlights: 'highlight', boxes: 'highlight' };
+const History = { undo: [], redo: [], last: null, songId: null };
+const marksOf = rec => JSON.stringify(MARK_KEYS.map(k => rec[k] ?? null));
+function trackHistory(rec) {
+  const now = marksOf(rec);
+  if (History.songId !== rec.id) { Object.assign(History, { songId: rec.id, undo: [], redo: [], last: now }); return; }
+  if (now === History.last) return;
+  History.undo.push(History.last); if (History.undo.length > 200) History.undo.shift();
+  History.redo = []; History.last = now;
+}
+/* Go back one step (or forward again, redo). Returns what changed, e.g. 'label', or null if there was nothing. */
+function stepHistory(redo = false) {
+  const rec = S.song; if (!rec || History.songId !== rec.id) return null;
+  trackHistory(rec); // a change not saved yet becomes a step first
+  const from = redo ? History.redo : History.undo, to = redo ? History.undo : History.redo;
+  if (!from.length) return null;
+  const was = JSON.parse(History.last), snap = from.pop();
+  to.push(History.last); History.last = snap;
+  let what = null;
+  JSON.parse(snap).forEach((v, i) => {
+    const k = MARK_KEYS[i]; if (v === null && rec[k] == null) return;
+    if (JSON.stringify(v) !== JSON.stringify(was[i])) what ??= MARK_NAMES[k];
+    rec[k] = v;
+  });
+  saveSong();
+  return { what: what || 'change', before: was, after: JSON.parse(snap) };
+}
 document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); });

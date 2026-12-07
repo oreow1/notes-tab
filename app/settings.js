@@ -179,7 +179,25 @@ function applyColors() {
     if (light !== isLight(themeDefault(curTheme(), '--paper')))
       for (const v of ['--notes', '--staff', '--paper-ink']) if (!c[v]) root.setProperty(v, themeDefault(light ? 'light' : 'dark', v));
   }
+  applyHlOpacity(); // your own highlight opacity for this theme
 }
+/* Highlight opacity, per theme like the colours (look().hlOp[theme], in %). The slider sets the bar highlights;
+   PDF highlight boxes and the highlighter pen keep their usual extra strength, in proportion. */
+const HL_MIN = 10, HL_MAX = 80;
+function hlDefaults(t = curTheme()) {
+  const paper = themeColors(t)['--paper'], base = paper ? (isLight(paper) ? 'light' : 'dark') : t; // a sheet colour of your own: like a theme with that kind of sheet
+  return { a: parseFloat(themeDefault(base, '--hl-a')), pa: parseFloat(themeDefault(base, '--hl-pa')), ink: parseFloat(themeDefault(base, '--ink-hl-a')) };
+}
+function hlVars(pct, t = curTheme()) {
+  const d = hlDefaults(t);
+  return { '--hl-a': pct + '%', '--hl-pa': Math.min(95, Math.round(pct * d.pa / d.a)) + '%', '--ink-hl-a': String(Math.min(0.95, +(d.ink * pct / d.a).toFixed(2))) };
+}
+const hlOpacity = (t = curTheme()) => look().hlOp?.[t] ?? null;
+function applyHlOpacity(el = document.documentElement, t = curTheme()) {
+  const v = hlOpacity(t); if (v == null) return;
+  for (const [k, val] of Object.entries(hlVars(v, t))) el.style.setProperty(k, val);
+}
+
 /* The sheet's colours for alphaTab: the theme's (with the user's changes), or the plain light ones for a
    black-and-white print. Takes effect at the next render. */
 function setSheetColors(plain = false) {
@@ -307,10 +325,24 @@ function settingsPane() {
       const undo = h('button', { class: 'undo', hidden: !custom, title: 'Go back to this theme’s own colour', onclick: () => setColor(v, null) }, 'use theme colour');
       colors.append(row(g === 'sheet', h('label', { class: 'set-l' }, label), h('span', { class: 'set-color' }, inp, code, undo), h('span')));
     }
+    // highlight opacity: shows at once while the slider moves, saved for this theme when let go
+    const hlOwn = hlOpacity(), hlDef = Math.round(hlDefaults().a), hlVal = hlOwn ?? hlDef;
+    const setHl = v => { const all = { ...(look().hlOp || {}) }; if (v == null) delete all[curTheme()]; else all[curTheme()] = v; setLook({ hlOp: all }); applyColors(); build(); };
+    const hlOut = h('span', { class: 'set-v' }, hlVal + '%');
+    const hlRange = h('input', { type: 'range', min: HL_MIN, max: HL_MAX, step: 1, value: Math.min(HL_MAX, Math.max(HL_MIN, hlVal)), 'aria-label': 'Highlight opacity' });
+    hlRange.oninput = () => { hlOut.textContent = hlRange.value + '%'; for (const [k, val] of Object.entries(hlVars(+hlRange.value))) document.documentElement.style.setProperty(k, val); };
+    hlRange.onchange = () => setHl(+hlRange.value);
+    const hlUndo = h('button', { class: 'undo', hidden: hlOwn == null, title: `Go back to this theme’s own opacity (${hlDef}%)`, onclick: () => setHl(null) }, 'use theme value');
+    const hlPreview = h('span', { class: 'hl-pv', title: 'How highlights look on the sheet' },
+      COLORS.map(c => h('span', { style: `background:color-mix(in srgb,${c.c} var(--hl-a),transparent)` }, '♪')));
+    const hlGrid = h('div', { class: 'set-grid sliders' },
+      h('div', { class: 'set-sub' }, 'Highlights'),
+      row(false, h('label', { class: 'set-l', title: 'Bar highlights, PDF highlight boxes, prints and the highlighter pen' }, 'Highlight opacity'), hlRange, h('span', { class: 'set-color' }, hlOut, hlUndo)),
+      row(false, h('span', { class: 'set-l small muted' }, 'Preview'), hlPreview, h('span')));
     const themeName = THEMES.find(([t]) => t === curTheme())?.[1] || '';
     const colorNote = choice === 'auto'
-      ? `Auto is showing the ${themeName} theme now. Colours you change here are for ${themeName} only; each theme keeps its own.`
-      : `Colours you change here are for the ${themeName} theme only; each theme keeps its own.`;
+      ? `Auto is showing the ${themeName} theme now. Colours and highlight opacity you change here are for ${themeName} only; each theme keeps its own.`
+      : `Colours and highlight opacity you change here are for the ${themeName} theme only; each theme keeps its own.`;
 
     // ---- Fonts
     const fontSelect = (kind) => {
@@ -391,7 +423,7 @@ function settingsPane() {
 
     const section = (title, ...kids) => h('section', {}, h('h4', { class: 'vhead' }, title), ...kids);
     const secs = [
-      ['colors', 'Theme and colours', section('Theme and colours', themes, autoRow, h('p', { class: 'small muted set-note' }, colorNote), colors)],
+      ['colors', 'Theme and colours', section('Theme and colours', themes, autoRow, h('p', { class: 'small muted set-note' }, colorNote), colors, hlGrid)],
       ['fonts', 'Fonts', section('Fonts', fonts, mine)],
       ['sizes', 'Sizes', section('Sizes', sizes)],
       ...(pdf ? [] : [['spacing', 'Spacing', section('Spacing', spacing)]]),

@@ -65,7 +65,6 @@ code{font-family:Consolas,monospace;font-size:.92em}
 .btn.danger{color:#ef4444}
 .link{background:none;border:0;color:var(--accent);cursor:pointer;padding:0;font-size:12px}
 
-.select-wrap select{background:var(--btn);color:var(--btn-ink);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:13px;max-width:220px;cursor:pointer}
 .zoom{display:inline-flex;align-items:center;gap:2px}
 .zoom span{min-width:42px;text-align:center;font-size:12px;color:var(--muted)}
 
@@ -82,6 +81,14 @@ code{font-family:Consolas,monospace;font-size:.92em}
 .welcome{height:100%;display:grid;place-items:center}
 .drop-card{text-align:center;max-width:460px;padding:40px 36px;border:2px dashed var(--line);border-radius:16px}
 .drop-card h2{margin:6px 0 8px}
+.welcome-btns{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.recent{margin-top:22px;text-align:left;border-top:1px solid var(--line);padding-top:12px}
+.recent h4{margin:0 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.recent-item{display:flex;justify-content:space-between;gap:12px;width:100%;padding:7px 10px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:14px;cursor:pointer;text-align:left}
+.recent-item:hover{background:var(--item-hover)}
+.recent-item .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recent-item .a{color:var(--muted);font-size:12px;white-space:nowrap}
+.wave-tools .btn.on{border-color:var(--accent);color:var(--accent)}
 .drop-icon{font-size:44px;opacity:.7}
 
 /* alphaTab look */
@@ -89,6 +96,7 @@ code{font-family:Consolas,monospace;font-size:.92em}
 .at-cursor-beat{background:var(--cursor);width:3px!important;border-radius:2px}
 /* play cursor modes (View -> Play cursor, B): hidden with opacity so alphaTab still moves them and Follow still scrolls */
 body.cursor-bar .at-cursor-beat,body.cursor-off .at-cursor-beat,body.cursor-off .at-cursor-bar{opacity:0!important}
+body.edit-mode .at-cursor-bar{opacity:0!important} /* while editing, a tinted bar would look like a selection */
 /* the note being played glows blue in Note mode only */
 body:not(.cursor-bar):not(.cursor-off) .at-highlight *{fill:var(--cursor);stroke:var(--cursor)}
 body:not(.cursor-bar):not(.cursor-off) .at-highlight{filter:drop-shadow(0 0 2px color-mix(in srgb,var(--cursor) 95%,transparent)) drop-shadow(0 0 6px color-mix(in srgb,var(--cursor) 70%,transparent))}
@@ -110,8 +118,6 @@ body:not(.cursor-bar):not(.cursor-off) .at-highlight{filter:drop-shadow(0 0 2px 
 .card{background:var(--item);border-radius:var(--radius);padding:10px 12px;margin-bottom:14px;border:1px solid var(--line)}
 .sel-head{display:flex;justify-content:space-between;align-items:center;font-weight:600}
 .sel-card p{margin:4px 0 0}
-.sel-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.swatches{display:flex;gap:6px;width:100%;margin-top:4px;align-items:center}
 .sw{width:22px;height:22px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0}
 .sw:hover{border-color:var(--ink)}
 .sw.clear{background:transparent;border:2px dashed var(--muted);font-size:11px;color:var(--muted);line-height:16px}
@@ -147,6 +153,10 @@ body:not(.cursor-bar):not(.cursor-off) .at-highlight{filter:drop-shadow(0 0 2px 
 #speedPop{bottom:44px;left:0;width:250px}
 #speedPop .row{display:flex;gap:10px;align-items:center}
 #speedPop input{flex:1;accent-color:var(--accent)}
+#speedPop .bpm-row{margin-top:10px;font-size:13px;color:var(--muted)}
+#speedPop .bpm-row input{flex:0 0 64px;width:64px;background:var(--item);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:inherit}
+.pdf-mode #speedPop .bpm-row{display:none}
+#btnSpeed .bpm{color:var(--muted)}
 .chips{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
 .chips button{background:var(--btn);border:1px solid var(--line);border-radius:12px;padding:3px 10px;font-size:12px;cursor:pointer;color:var(--btn-ink)}
 .chips button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
@@ -157,6 +167,18 @@ body:not(.cursor-bar):not(.cursor-off) .at-highlight{filter:drop-shadow(0 0 2px 
 .mix-row:last-child{border-bottom:0}
 .mix-row .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
 .mix-row .name.cur{font-weight:700}
+.mix-row .name.pick{background:none;border:0;border-radius:5px;padding:3px 6px;margin-left:-6px;text-align:left;font:13px var(--font);color:var(--ink);cursor:pointer}
+.mix-row .name.pick:hover{background:var(--item-hover)}
+.mix-row .name.pick.cur{cursor:default;background:none}
+.mix-hint{margin:-2px 0 6px}
+/* the part button shows the part on screen */
+.part-btn{max-width:220px;overflow:hidden;text-overflow:ellipsis}
+/* Fingering, Edit and Draw sit together: only one is on at a time */
+.tool-group{display:inline-flex}
+.tool-group .btn:not(:last-child){border-top-right-radius:0;border-bottom-right-radius:0;margin-right:-1px}
+.tool-group .btn:not(:first-child){border-top-left-radius:0;border-bottom-left-radius:0}
+.tool-group .btn.on{position:relative;z-index:1}
+body.pdf-mode .tool-group #btnDraw{border-radius:6px}
 .mix-row input{accent-color:var(--accent);width:90px}
 .ms{width:26px;height:24px;border-radius:5px;border:1px solid var(--line);background:var(--btn);cursor:pointer;font-size:11px;font-weight:700;color:var(--btn-ink)}
 .ms.m.on{background:#ef4444;color:#fff;border-color:#ef4444}
@@ -188,11 +210,14 @@ body:not(.cursor-bar):not(.cursor-off) .at-highlight{filter:drop-shadow(0 0 2px 
 .modal p{margin:6px 0}
 .modal textarea,.modal input[type=text]{width:100%;background:var(--item);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
 .modal textarea{min-height:90px;resize:vertical}
-.modal .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.modal .actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:14px}
 .modal .actions .left{margin-right:auto}
 
 /* sync dialog */
 .sync-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.sync-head{position:sticky;top:-18px;z-index:2;background:var(--bar);margin:0 -20px;padding:2px 20px 8px;border-bottom:1px solid var(--line)}
+.sync-head .wave-hint{flex:1 1 160px;min-width:0}
+@media (max-height:720px){.sync-head .wave.detail{height:64px}.sync-head .sync-top{margin:4px 0}}
 .tap-btn{width:100%;height:110px;border-radius:12px;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--ink);font-size:20px;font-weight:700;cursor:pointer;margin:6px 0;user-select:none}
 .tap-btn:active,.tap-btn.flash{background:var(--accent);color:#fff}
 .tap-btn small{display:block;font-size:13px;font-weight:400;color:var(--muted);margin-top:4px}
@@ -215,8 +240,12 @@ body:not(.cursor-bar):not(.cursor-off) .at-highlight{filter:drop-shadow(0 0 2px 
 
 /* ---------- v2 additions ---------- */
 .short{display:none}
-.view-pop{top:42px;right:0;width:290px;max-height:calc((100vh - 84px) / var(--ui-zoom,1));overflow:auto}
+.view-pop{top:42px;right:0;width:320px;max-height:calc((100vh - 84px) / var(--ui-zoom,1));overflow:auto}
 .vrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px}
+.vrow>span:first-child{min-width:0}
+.vrow .seg{flex-shrink:0}
+.vrow.stack{flex-direction:column;align-items:stretch;gap:6px}
+.vrow.stack .seg button{flex:1;padding:6px 4px}
 .vcol{display:flex;flex-direction:column;gap:4px;font-size:13px}
 .vbtns{display:flex;gap:6px;margin-top:4px}
 .view-pop .zoom span{min-width:40px}
@@ -238,6 +267,17 @@ body:not(.cursor-bar):not(.cursor-off) .at-highlight{filter:drop-shadow(0 0 2px 
 .wave-tools{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12px}
 .wave-msg{font-size:12px;color:var(--muted);padding:8px 0}
 .fit-row{display:flex;gap:6px;align-items:center;font-size:13px;margin-top:8px}
+/* the Sync window's three steps, and tapping by hand folded away under them */
+.sync-step{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.sync-step .num{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}
+.sync-step .st{font-weight:600;font-size:14px}
+.sync-step .set-note{margin:2px 0 4px}
+.sync-step .fit-row{margin-top:0}
+.sync-repeats{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+.sync-repeats select{padding:2px 6px;margin-left:4px}
+.sync-fold{border-top:1px solid var(--line);padding-top:8px;margin-top:2px}
+.sync-fold summary{cursor:pointer;font-size:13px;color:var(--muted);padding:4px 0}
+.sync-fold[open] summary{color:var(--ink)}
 
 /* help */
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px;margin-top:6px}
@@ -255,7 +295,7 @@ body:not(.cursor-bar):not(.cursor-off) .at-highlight{filter:drop-shadow(0 0 2px 
   .panel.closed{display:none}
   #btnPanel{display:inline-block}
   .bar.top{gap:6px;padding:0 8px}
-  .select-wrap select{max-width:140px}
+  .part-btn{max-width:140px}
 }
 .ov .loopband{position:absolute;background:color-mix(in srgb,var(--accent) 13%,transparent);border-top:2px solid color-mix(in srgb,var(--accent) 55%,transparent);border-bottom:2px solid color-mix(in srgb,var(--accent) 55%,transparent)}
 
@@ -310,15 +350,45 @@ body.pdf-mode .sheet-scroll{padding:14px 14px 40px;overflow-y:scroll}
 .ov .fing .fn{font-size:calc(15px * var(--ls,1) * var(--lsz,1));font-weight:700}
 .ov .fing .ft{font-size:calc(13px * var(--ls,1) * var(--lsz,1));font-weight:700}
 .ov .fing .sf{font-size:calc(12px * var(--ls,1) * var(--lsz,1));margin-left:.3em}
-.ov .bar-note{position:absolute;box-sizing:border-box;color:var(--paper-ink);background:var(--note-bg);border:1px solid var(--note-line);border-left:3px solid #8b5cf6;border-radius:4px;padding:0 6px;font:calc(12px * var(--ls,1) * var(--nsz,1))/1.3 var(--hand);-webkit-text-stroke:.3px var(--paper-ink);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;pointer-events:auto;cursor:pointer}
+.ov .bar-note.dragging{opacity:.85;cursor:grabbing;z-index:5;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.ov .bar-note{touch-action:none;position:absolute;box-sizing:border-box;color:var(--paper-ink);background:var(--note-bg);border:1px solid var(--note-line);border-left:3px solid #8b5cf6;border-radius:4px;padding:0 6px;font:calc(12px * var(--ls,1) * var(--nsz,1))/1.3 var(--hand);-webkit-text-stroke:.3px var(--paper-ink);white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;pointer-events:auto;cursor:pointer}
 .ov .bar-note:hover{border-color:#8b5cf6}
 .ov.fmode{pointer-events:auto;cursor:cell}
-.ov.fmode .fing{pointer-events:auto;cursor:text;border-radius:3px}
-.ov.fmode .fing:hover{background:color-mix(in srgb,var(--accent) 15%,transparent)}
-.ov .fing-edit{position:absolute;transform:translateX(-50%);width:70px;z-index:4;box-sizing:border-box;padding:1px 4px;border:2px solid var(--accent);border-radius:5px;background:var(--paper);color:var(--paper-ink);font:700 calc(14px * var(--ls,1) * var(--lsz,1)) var(--hand);text-align:center;outline:none;box-shadow:0 2px 8px #0003}
+/* labels can be clicked to change them at any time (not while drawing: the pen draws over them) */
+.ov .fing{pointer-events:auto;cursor:pointer;border-radius:3px}
+.ov.fmode .fing{cursor:text}
+.ov .fing:hover{background:color-mix(in srgb,var(--accent) 15%,transparent)}
+body.drawing .ov .fing{pointer-events:none}
+/* the note being labelled (solid) and the one under the mouse (dashed), and a line from the note to its box */
+.ov.emode{pointer-events:auto;cursor:pointer}
+.ov .note-pal{position:absolute;z-index:6;background:var(--bar);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:5px 6px;cursor:default;user-select:none;font:13px system-ui,sans-serif}
+.note-pal .np-row{display:flex;align-items:center;gap:3px;flex-wrap:nowrap;margin:2px 0}
+.note-pal .np-k{min-width:28px;height:28px;padding:0 7px;border-radius:6px;border:1px solid var(--line);background:var(--btn);color:var(--btn-ink);font-size:14px;cursor:pointer;white-space:nowrap}
+.note-pal .np-k:hover{border-color:var(--accent)}
+.note-pal .np-k.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.note-pal .np-len{font-size:16px;line-height:1;height:38px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;vertical-align:middle}
+.note-pal .np-len small{font-size:11px;color:var(--muted)}
+.note-pal .np-len.on small{color:inherit}
+.note-pal .np-del{color:#e05555}
+.note-pal .np-cap{font-size:11px;color:var(--muted);margin:0 3px}
+.note-pal .np-gap{flex:1;min-width:8px}
+.note-pal .np-hint{font-size:11px;color:var(--muted);margin:4px 3px 0;width:0;min-width:calc(100% - 6px)}
+.note-pal .np-warn{font-size:12px;color:#e0a030;margin:4px 2px 1px;max-width:360px}
+.linkbtn{background:none;border:0;padding:4px 0 0;color:var(--accent);cursor:pointer;font:inherit;text-decoration:underline}
+.ov .fing-ring{position:absolute;box-sizing:border-box;border:2px solid var(--accent);border-radius:7px;pointer-events:none;z-index:3}
+.ov .fing-ring.hover{border-style:dashed;opacity:.65;z-index:2}
+.ov .fing-link{position:absolute;width:0;border-left:1.5px dashed var(--accent);pointer-events:none;z-index:3}
+/* fingering mode: how-to strip at the top of the sheet */
+.finger-bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;margin:0 0 10px;padding:6px 8px 6px 12px;border-radius:10px;
+  background:color-mix(in srgb,var(--accent) 14%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);color:var(--ink);font-size:13px;box-shadow:var(--shadow)}
+.finger-bar[hidden]{display:none}
+.finger-bar b{color:var(--accent)}
+.finger-bar kbd{font:12px Consolas,monospace;background:var(--item);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;white-space:nowrap}
+.finger-bar .btn{margin-left:auto;padding:4px 16px}
+.sel-card.mode{border-color:var(--accent)}
+.ov .fing-edit{position:absolute;transform:translateX(-50%);width:34px;min-width:30px;z-index:4;box-sizing:border-box;padding:1px 3px;border:2px solid var(--accent);border-radius:5px;background:var(--paper);color:var(--paper-ink);font:700 calc(14px * var(--ls,1) * var(--lsz,1)) var(--hand);text-align:center;outline:none;box-shadow:0 2px 8px #0003}
 .ov .fing-edit::placeholder{color:color-mix(in srgb,var(--paper-ink) 45%,transparent);font-weight:400}
 body.finger-mode .sheet-scroll{box-shadow:inset 0 0 0 2px var(--accent)}
-.sync-opts{display:flex;gap:4px 18px;flex-wrap:wrap}
 
 /* print / save as PDF: the sheet is drawn at page width, then each line is copied into #printRoot */
 #printRoot{display:none}
@@ -341,9 +411,9 @@ body.print-prep #loading{display:block!important}
 .print-opts .check{display:flex;align-items:center;gap:6px;font-size:14px}
 
 /* recording picker in the bottom bar */
-#srcAudio .rec-name{display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
-#srcAudio .rec-caret{margin-left:5px;font-size:10px}
-.rec-caret[hidden],body.pdf-mode #srcAudio .rec-name{display:none!important}
+#btnSound{position:relative}
+#btnSound.unsynced::after{content:'';position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:#e0a030}
+#btnSound .sound-name{display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 .rec-menu{position:fixed;width:230px;padding:6px;z-index:45}
 .rec-menu button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:6px;padding:6px 10px;font:13px var(--font);color:var(--ink);cursor:pointer}
 .rec-menu button:hover{background:var(--item-hover)}
@@ -472,6 +542,8 @@ html:not(.pdf-plain)[data-theme="dark"] .pdf-page,html:not(.pdf-plain)[data-them
 .set-auto{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:-2px 0 10px}
 .set-auto select{background:var(--item);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:3px 6px;font:inherit}
 .set-sub{grid-column:1/-1;font-size:12px;color:var(--muted);margin-top:4px}
+.hl-pv{display:inline-flex;gap:4px;padding:4px;border-radius:6px;background:var(--paper);border:1px solid var(--line)}
+.hl-pv span{width:26px;height:20px;border-radius:2px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:var(--notes);mix-blend-mode:var(--blend,multiply)}
 .set-color{display:flex;align-items:center;gap:8px}
 .set-color input[type=color]{width:46px;height:28px;padding:0 2px;border:1px solid var(--line);border-radius:6px;background:var(--item);cursor:pointer}
 .set-color code{color:var(--muted);font-size:12px}

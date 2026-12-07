@@ -299,12 +299,13 @@ function setDrawMode(on) {
   Ink.on = on;
   if (on) {
     if (S.fmode) setFingerMode(false, true);
+    if (S.emode) setEditMode(false);
     if (S.kind === 'pdf') Pdf.clearSelection(); else clearSelection();
     if (!Prefs.get('ink', true)) { Prefs.set('ink', true); syncViewUi(); }
     drawInk(); showInkBar();
     if (!Prefs.get('inkHinted')) { Prefs.set('inkHinted', true); toast('Drawing: draw with a pen or the mouse; a finger scrolls (turn on ✋ to draw with a finger). The pen\'s eraser end erases. D or ✓ when done.'); }
   } else { Ink.live?.path.remove(); Ink.live = null; Ink.erasing = null; endPan(); }
-  syncInkUi();
+  syncInkUi(); renderSelection(); // the panel shows drawing tips while drawing
 }
 function setInkTool(t) {
   Ink.tool = t; Prefs.set('inkTool', t);
