@@ -17,8 +17,7 @@
     <span class="spacer"></span>
     <button class="btn tab-ui part-btn" id="btnPart" disabled title="Which part to show, and mute / solo / volume for each instrument"><span id="partName">Part</span> ▾</button>
     <div class="tool-group" title="Only one of these is on at a time">
-      <button class="btn toggle tab-ui" id="btnFinger" disabled title="Fingering: click a note and type a finger (G)">Fingering</button>
-      <button class="btn toggle tab-ui" id="btnEdit" disabled title="Edit notes: click a note to change, add or delete notes in the score (E)">Edit</button>
+      <button class="btn toggle tab-ui" id="btnEdit" disabled title="Edit: click a note, then change it, its fingering or its marks, or the bars and key, from the bar under the sheet (E; G opens it on Fingering)">Edit</button>
       <button class="btn toggle" id="btnDraw" disabled title="Draw on the sheet with a pen, the mouse or a finger (D)">✎ Draw</button>
     </div>
     <div class="pop-anchor">
@@ -29,6 +28,7 @@
         <div class="vrow tab-ui"><span>Jianpu 简谱 (this song)</span><div class="seg" id="jianpuSeg" title="Numbered notation: off, a jianpu line added under the staff, or jianpu only (J switches)"><button data-jianpu="off">Off</button><button data-jianpu="add">Add</button><button data-jianpu="only">Only</button></div></div>
         <div class="vrow tab-ui"><span>Default for new songs</span><div class="seg" id="staffDefSeg" title="What a song you haven't set a staff for starts with"><button data-staff="tab">Tab</button><button data-staff="both">Both</button><button data-staff="score">Notation</button></div></div>
         <div class="vrow tab-ui"><span>Play cursor</span><div class="seg" id="cursorSeg" title="What shows where it is playing: the note, the whole bar, or nothing (B switches)"><button data-cursor="note">Note</button><button data-cursor="bar">Bar</button><button data-cursor="off">Off</button></div></div>
+        <div class="vrow tab-ui"><span>Join empty bars (this song)</span><button class="btn toggle" id="btnJoinRests" title="Draw a run of bars where this part rests as one bar with a count. Playback is the same; editing shows every bar.">Off</button></div>
         <div class="vrow tab-ui"><span>Labels &amp; bar notes</span><button class="btn toggle" id="btnLabels" title="Show fingering labels and bar notes under the bars">On</button></div>
         <div class="vrow"><span>Drawings</span><button class="btn toggle" id="btnInk" title="Show or hide what you drew on the sheet">On</button></div>
         <div class="vrow"><span><span class="tabtxt">Follow cursor</span><span class="pdftxt">Follow recording</span></span><button class="btn toggle" id="btnFollow" title="Scroll the sheet along with playback (F)">On</button></div>
@@ -59,7 +59,6 @@
   <main class="main">
     <section class="sheet-wrap">
       <div id="sheetScroll" class="sheet-scroll">
-        <div id="fingerBar" class="finger-bar" hidden></div>
         <div id="welcome" class="welcome">
           <div class="drop-card">
             <div class="drop-icon">♪</div>
@@ -77,6 +76,7 @@
       </div>
       <div class="pdf-setup" id="pdfSetup" hidden></div>
       <div id="loading" class="loading" hidden>Loading…</div>
+      <div id="editDock" class="edit-dock" hidden></div>
     </section>
 
     <!-- Right panel -->
@@ -168,6 +168,10 @@
 <script src="app/app.js"></script>
 <script src="app/fingering.js"></script>
 <script src="app/noteedit.js"></script>
+<script src="app/steady.js"></script>
+<script src="app/editdock.js"></script>
+<script src="app/structure.js"></script>
+<script src="app/jianpu.js"></script>
 <script src="app/align.js"></script>
 <script src="app/recordings.js"></script>
 <script src="app/library.js"></script>

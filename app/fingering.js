@@ -70,7 +70,7 @@ function labelBottoms(bl) {
       }
     }
     const fn = s => s >= nStaves - 1 ? all : staff.get(s)?.bottom ?? all;
-    if (above && top != null) { fn.labelTop = top; fn.stack = stack; }
+    if (above && top != null) { fn.labelTop = top - jpLabelLift(sys); fn.stack = stack; } // over the jianpu bowing row, see jianpu.js
     out.set(sys, fn);
   }
   return out;
@@ -135,51 +135,14 @@ function bowMark(k, stroke) {
     toast(off ? 'Bowing mark removed' : stroke === PS.Down ? '拉 ⊓ down-bow' : '推 V up-bow');
 }
 
-/* The strip at the top of the sheet in fingering mode: how it works for this kind of part, and Done. */
-function renderFingerBar() {
-  const bar = $('#fingerBar'); if (!bar) return;
-  bar.hidden = !S.fmode; if (!S.fmode) return;
-  const kind = fingerKind(), kb = t => h('kbd', {}, t), zh = erhuStyle();
-  const what = zh ? [kb('1'), '–', kb('4'), ' 一二三四, ', kb('0'), ' open string, ', kb('N'), ' / ', kb('W'), ' 内 / 外 first, ', kb('L'), ' / ', kb('T'), ' 拉 ⊓ / 推 V'] : {
-    fret: [kb('1'), '–', kb('4'), ' finger, ', kb('0'), ' open string'],
-    keys: [kb('1'), '–', kb('5'), ' finger (thumb is 1)'],
-    notes: [kb('1'), '–', kb('4'), ' finger, ', kb('0'), ' open string'],
-    drums: [kb('R'), ' or ', kb('L'), ' hand, or a number'],
-  }[kind];
-  const move = { fret: ' next note on the string', keys: ' next note (up through a chord first)', notes: ' next note', drums: ' next note' }[kind];
-  const plus = { fret: ' adds the string and fret', keys: ' adds the note name', notes: ' adds the note name' }[kind];
-  bar.replaceChildren(
-    h('b', {}, 'Fingering'),
-    h('span', {}, 'Click a note, type ', ...what),
-    h('span', {}, kb('←'), ' ', kb('→'), move),
-    plus ? h('span', {}, kb('+'), plus) : '',
-    h('span', {}, kb('Del'), ' clears, ', kb('Ctrl+Z'), ' undoes'),
-    h('button', { class: 'btn primary', onclick: () => setFingerMode(false), title: 'Stop labelling (G or Esc)' }, 'Done'));
-}
 /* The box around a note on the sheet (its fret number or note head; the whole beat if alphaTab gives none). */
 function noteBounds(beat, note) {
   const bb = S.api.boundsLookup?.findBeat(beat);
-  return bb?.notes?.find(x => x.note === note)?.noteHeadBounds || bb?.visualBounds || null;
+  const r = bb?.notes?.find(x => x.note === note)?.noteHeadBounds;
+  if (r && r.h === 0) { const sc = S.api.settings.display.scale; return { x: r.x, y: r.y, w: r.w, h: 12 * sc }; } // a jianpu number: alphaTab gives its top only
+  return r || bb?.visualBounds || null;
 }
 const placeRing = (el, b, pad = 3) => Object.assign(el.style, { left: `${b.x - pad}px`, top: `${b.y - pad}px`, width: `${b.w + 2 * pad}px`, height: `${b.h + 2 * pad}px` });
-/* In fingering mode, a dashed ring shows which note a click would label. */
-let hoverRaf = 0;
-function fingerHover(e) {
-  if (!S.fmode) return;
-  const ov = e.currentTarget, cx = e.clientX, cy = e.clientY, onLabel = !!e.target.closest?.('.fing,.fing-edit');
-  cancelAnimationFrame(hoverRaf);
-  hoverRaf = requestAnimationFrame(() => {
-    let ring = $('.fing-ring.hover', ov);
-    const bl = S.api.boundsLookup;
-    const r = $('#at').getBoundingClientRect(), x = cx - r.left, y = cy - r.top;
-    const beat = !onLabel && bl ? beatAtPos(bl, x, y) : null;
-    const note = beat?.notes.length ? (bl.getNoteAtPos(beat, x, y) || beat.notes[0]) : null;
-    const b = note && noteBounds(beat, note);
-    if (!b) { ring?.remove(); return; }
-    if (!ring) { ring = h('div', { class: 'fing-ring hover' }); ov.append(ring); }
-    placeRing(ring, b);
-  });
-}
 /* The open label's box, a ring on its note and a dashed line between them (labels sit under the whole line,
    which can be far below the note). Keys: see fingerKey. */
 function fingerEditBox(p) {
@@ -257,7 +220,6 @@ function closeFingerEdit(save = true) {
   const k = S.fedit, inp = $('.fing-edit'); if (!k) return;
   if (save && inp) commitFinger(inp.value);
   S.fedit = null; S.lastFing = null; drawOverlay();
-  if (S.fmode) offerRiffCopy(k.bar);
 }
 /* The beat under the mouse. alphaTab's getBeatAtPos can give the wrong staff of a part with several staves (a click
    on piano's right hand returns the left hand), so this picks the shown track's staff nearest the click itself. */
@@ -274,19 +236,6 @@ function beatAtPos(bl, x, y) {
   if (!best || bestD > 40 * S.api.settings.display.scale) return bl.getBeatAtPos(x, y);
   const hit = best.findBeatAtPos(x);
   return hit?.beat ?? hit ?? bl.getBeatAtPos(x, y);
-}
-function fingerClick(e) {
-  if (!S.fmode || e.button !== 0) return;
-  e.preventDefault(); e.stopPropagation();
-  const bl = S.api.boundsLookup; if (!bl) return;
-  const r = $('#at').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
-  const beat = beatAtPos(bl, x, y);
-  if (!beat || !beat.notes.length) { if (S.fedit) closeFingerEdit(true); else toast('Click a note to label it (rests have no label).'); return; }
-  const note = bl.getNoteAtPos(beat, x, y) || beat.notes[0];
-  const prev = S.fedit, k = noteKey(beat, note);
-  S.lastFing = null;
-  openFingerEdit(k);
-  if (prev && prev.bar !== k.bar) offerRiffCopy(prev.bar);
 }
 /* Open the box for a note's label. single: opened by clicking a label outside fingering mode, for just that one. */
 function openFingerEdit(k, single = false) {
@@ -367,21 +316,10 @@ function nextNoteKey(k, dir = 1) {
   }
   return null;
 }
-function setFingerMode(on, quiet = false) {
-  if (on && (S.kind !== 'tab' || !S.score)) return;
-  if (on && S.emode) setEditMode(false);
-  if (on && Ink.on) setDrawMode(false);
-  if (!on && S.fedit) { const inp = $('.fing-edit'); if (inp) commitFinger(inp.value); }
-  S.fmode = on; S.fedit = null;
-  document.body.classList.toggle('finger-mode', on);
-  $('#btnFinger').classList.toggle('on', on);
-  syncInkUi(); // the side bar's fingering button (fullscreen)
-  if (on) {
-    clearSelection();
-    if (!Prefs.get('labels', true)) { Prefs.set('labels', true); syncViewUi(); ensureLabelSpace(); }
-  }
-  renderFingerBar(); renderSelection(); // the how-to strip on the sheet, and the panel's tips
-  if (S.song && S.kind === 'tab') drawOverlay();
+/* Fingering is the Fingering tab of Edit (editdock.js): G opens it, G again (or Esc) closes it. */
+function setFingerMode(on) {
+  if (on) setEditMode(true, 'finger');
+  else if (fingerTabOn()) setEditMode(false);
 }
 function toggleLabels() { Prefs.set('labels', !Prefs.get('labels', true)); syncViewUi(); if (S.kind === 'tab' && S.song) { ensureLabelSpace(); drawOverlay(); } }
 /* Room under each line for the label row and the bar notes (alphaTab scales this padding with the zoom). */
@@ -417,7 +355,7 @@ function topLabelSpace() {
   return 6 + labelRow() * (Math.max(1, labelStack(0)) + (pos ? 0.7 : 0));
 }
 function ensureLabelSpace(render = true) {
-  const up = upperLabelSpace(), want = labelSpace(), top = topLabelSpace(), d = S.api.settings.display;
+  const up = upperLabelSpace(), want = labelSpace(), top = topLabelSpace() + jpRowSpace(), d = S.api.settings.display;
   if (d.systemPaddingBottom === want && d.lastNotationStaffPaddingBottom === up && d.systemPaddingTop === SYSTEM_PAD_TOP + top && d.firstSystemPaddingTop === top) return;
   d.systemPaddingBottom = want; d.lastNotationStaffPaddingBottom = up; d.systemPaddingTop = SYSTEM_PAD_TOP + top; d.firstSystemPaddingTop = top;
   S.api.updateSettings();

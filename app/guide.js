@@ -69,32 +69,35 @@ const GUIDE = [
       <li>Open <b>View ▾</b> and pick <b>Jianpu 简谱 (this song)</b>, or press <kbd>J</kbd>.</li>
       <li><b>Add</b> puts a numbered-notation line (with octave dots, underlines and dashes) under the staff. <b>Only</b> shows just the jianpu. <b>Off</b> hides it.</li>
     </ol>
-    <p class="g-tip">Bow marks and slurs are drawn on the staff, so they don't show in <b>Only</b>. Each song remembers its own choice; a labels file with <code>"jianpu": "add"</code> turns it on for that song.</p>`],
+    <p class="g-tip">In <b>Only</b>, the jianpu line carries everything: slurs right over the numbers, staccato and accents over them, bowing (拉 ⊓ / 推 V) and fermatas in a row above the line, and the finger labels on top. With <b>Add</b>, the staff shows the bowing and the jianpu line gets the slurs. Each song remembers its own choice; a labels file with <code>"jianpu": "only"</code> (or <code>"add"</code>) turns it on for that song.</p>
+    <p class="g-tip"><b>View ▾ → Join empty bars</b> draws a run of bars where the part rests (a long intro or interlude) as one bar with a count. It only changes the drawing: playback is the same, and while editing every bar shows so you can click it.</p>`],
 
   ['finger', 'Fingering labels', `
     <ol>
-      <li>Press <b>Fingering</b> (top bar) or <kbd>G</kbd>. A strip at the top of the sheet shows the keys for the part you're on; click a note (a ring shows which one).</li>
+      <li>Press <kbd>G</kbd> (or <b>Edit</b>, then the <b>Fingering</b> tab of the bar under the sheet) and click a note: a ring shows which one. The bar shows the buttons and keys for the part you're on.</li>
       <li>Type a finger. Each digit saves at once and jumps to the next note, so typing <kbd>1</kbd> <kbd>2</kbd> <kbd>4</kbd> <kbd>1</kbd> labels four notes. On drums, <kbd>R</kbd> and <kbd>L</kbd> work the same way.</li>
       <li><kbd>←</kbd> <kbd>→</kbd> move between notes. Made a mistake? <kbd>Backspace</kbd> goes back to the note before; type the right finger over it. <kbd>Del</kbd> clears a label.</li>
       <li>Press <kbd>+</kbd> right after a digit to also show the string and fret, e.g. “1 ‑A4”, or on piano and erhu the note name, e.g. “1 C5” (<kbd>+</kbd> again hides it).</li>
-      <li>Other text (e.g. T for thumb): type it, then <kbd>Enter</kbd>. <kbd>Shift+Enter</kbd> goes back a note.</li>
-      <li><b>Done</b> or <kbd>Esc</kbd> when you're finished.</li>
+      <li>Other text (e.g. T for thumb): <b>Text…</b> or <kbd>Enter</kbd>.</li>
+      <li><kbd>Tab</kbd> switches to the other tabs (to fix the note itself, or add a slur) without leaving the note. <b>Done</b>, <kbd>G</kbd> or <kbd>Esc</kbd> when you're finished.</li>
     </ol>
-    <p class="g-tip">To fix one label, just click it, also outside fingering mode: type the new finger and it saves. <kbd>Esc</kbd> keeps it as it was, <kbd>Del</kbd> removes it.</p>
-    <p class="g-tip"><kbd>Ctrl+Z</kbd> undoes the last change to labels, bar notes, sections and highlights, and <kbd>Ctrl+Y</kbd> redoes it, until you open another song. (While drawing, they undo and redo drawings.)</p>
+    <p class="g-tip">To fix one label when you're not editing, just click it: type the new finger and it saves. <kbd>Esc</kbd> keeps it as it was, <kbd>Del</kbd> removes it. While editing, clicking a label picks its note.</p>
+    <p class="g-tip">While editing, <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> undo and redo every change, labels and notes alike. Otherwise they undo the last change to labels, bar notes, sections and highlights, until you open another song. (While drawing, they undo and redo drawings.)</p>
     <p class="g-tip">Piano: labels go under the staff the note is on (right hand under the top staff, left hand under the bottom one). On a chord, each digit moves up to the next note, low to high, so 1 3 5 labels a C‑E‑G chord; the labels stack with the top note's on top.</p>
     <p class="g-tip">When you finish a bar, other bars with exactly the same notes are offered: press <b>Copy labels</b> to label them too.</p>
     <p class="g-tip">Erhu (a part named erhu, or already labelled in Chinese): <kbd>1</kbd>–<kbd>4</kbd> type 一 二 三 四 and <kbd>0</kbd> the open string. <kbd>N</kbd> or <kbd>W</kbd> first puts 内 or 外 on the finger you type next (<kbd>N</kbd> <kbd>3</kbd> → 内三, drawn with a small 内 above the 三). <kbd>L</kbd> marks 拉 (down-bow ⊓) and <kbd>T</kbd> 推 (up-bow V) on the note, into the score; press it again to take it off. Labels on erhu, violin, voice and flute sit above the staff, over the bowing marks; Chinese labels use a brush font (KaiTi).</p>`],
 
-  ['edit', 'Fix notes in the score', `
+  ['edit', 'Edit the score', `
     <ol>
-      <li>Press <b>Edit</b> (top bar) or <kbd>E</kbd>, then click a note. A palette opens right above it.</li>
+      <li>Press <b>Edit</b> (top bar) or <kbd>E</kbd>, then click a note. A bar docked under the sheet shows what you can change, in four tabs: <b>Notes</b>, <b>Fingering</b>, <b>Marks</b> and <b>Bars &amp; key</b>. <kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> switch tabs; the sheet stays where it is while you edit.</li>
       <li><b>Note</b>: pick the new note (jianpu digits when jianpu is on, else note names in the song's key). <b>·↑</b> <b>·↓</b> move it an octave, <b>♯</b> <b>♭</b> a semitone. <b>0</b> makes it a rest.</li>
       <li><b>Length</b>: whole, half, quarter, eighth or sixteenth; <b>·</b> adds a dot. The bar stays full: a longer note takes its time from the notes after it (two eighths become one quarter in two clicks), a shorter one leaves a rest. <b>⌒</b> ties it to the note before (same pitch, held on); click it again to untie. Changing a tied note's pitch changes the held note too.</li>
-      <li><b>+ Before</b> / <b>+ After</b> add a note next to it; <b>Delete</b> turns it into a rest so the bar keeps its length (on a rest, <b>Remove rest</b> takes it out). <b>+ Chord</b> adds a second note on the same beat (a third above; then pick its note). If a bar no longer adds up, the palette says so.</li>
-      <li><b>Marks</b>: <b>pp</b>–<b>ff</b> set the dynamic from that note on (and change the playback volume); <b>cresc</b> / <b>dim</b> draw a hairpin; <b>⌒ Slur</b> slurs notes together; <b>拉 ⊓</b> / <b>推 V</b> bowing; <b>stacc.</b>, <b>&gt;</b> accent, <b>ten.</b>, <b>vib.</b>, <b>slide</b> (a shift into the next note), <b>ferm.</b> and <b>Words…</b> (text over the staff, like 回忆地). For a slur or hairpin over several notes, click the first one, then <kbd>Shift</kbd>+click the last. Pressing a mark that is on takes it off.</li>
+      <li><b>+ Before</b> / <b>+ After</b> add a note next to it; <b>Delete</b> turns it into a rest so the bar keeps its length (on a rest, <b>Remove rest</b> takes it out). <b>+ Chord</b> adds a second note on the same beat (a third above; then pick its note). If a bar no longer adds up, the edit bar says so.</li>
+      <li><b>Fingering</b>: see <i>Fingering labels</i>.</li>
+      <li><b>Marks</b>: <b>pp</b>–<b>ff</b> set the dynamic from that note on (and change the playback volume); <b>cresc</b> / <b>dim</b> draw a hairpin; <b>⌒ Slur</b> slurs notes together; <b>拉 ⊓</b> / <b>推 V</b> bowing; <b>stacc.</b>, <b>&gt;</b> accent, <b>ten.</b>, <b>vib.</b>, <b>slide</b> (a shift into the next note), <b>ferm.</b> and <b>Words…</b> (text over the staff, like 回忆地). For a slur or hairpin over several notes, click the first one, then <kbd>Shift</kbd>+click the last. Pressing a mark that is on takes it off. Keys: <kbd>S</kbd> slur, <kbd>L</kbd> / <kbd>T</kbd> 拉 / 推, <kbd>A</kbd> accent, <kbd>.</kbd> staccato.</li>
+      <li><b>Bars &amp; key</b>, from the bar of the picked note: <b>1 = ?</b> changes the key from there to the next key change (or the whole song). With <b>keep numbers</b> on, the jianpu stays the same and the notes move to the new key; off, the notes stay and the numbers change. <b>Time</b> sets the time signature from there on. <b>+ Bar before</b> / <b>+ Bar after</b> add an empty bar, <b>Delete bar</b> removes one (labels, bar notes, sections and the loop move along). <b>Start</b> / <b>End</b> mark a repeat (×2–×4), <b>1.</b> / <b>2.</b> the endings, and <b>Section…</b> names bars for practice (Shift+click a note in a later bar for several).</li>
       <li><b>▶ Bar</b> plays the whole bar once, so you can hear your changes in context.</li>
-      <li>Keys: <kbd>1</kbd>–<kbd>7</kbd> and <kbd>0</kbd> (rest) change the note and go on to the next one, so typing <kbd>3</kbd> <kbd>5</kbd> <kbd>6</kbd> fixes three notes in a row; <kbd>←</kbd> <kbd>→</kbd> next note, <kbd>↑</kbd> <kbd>↓</kbd> octave, <kbd>Del</kbd>. <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> undo and redo. <b>Edit</b> or <kbd>E</kbd> again when you're done.</li>
+      <li>Keys: <kbd>1</kbd>–<kbd>7</kbd> and <kbd>0</kbd> (rest) change the note and go on to the next one, so typing <kbd>3</kbd> <kbd>5</kbd> <kbd>6</kbd> fixes three notes in a row; <kbd>←</kbd> <kbd>→</kbd> next note, <kbd>↑</kbd> <kbd>↓</kbd> octave, <kbd>Del</kbd>. <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> undo and redo. <b>Done</b>, <kbd>E</kbd> or <kbd>Esc</kbd> when you're done.</li>
     </ol>
     <p class="g-tip">Changes are saved with the song and you hear each changed note. Fingering labels move along with their notes, and slurs stay. The file you opened is kept: <b>Go back to the original file</b> in the right panel undoes all changes.</p>`],
 
@@ -115,7 +118,7 @@ const GUIDE = [
       <li>The Sync window opens. It has three steps:
         <ol>
           <li><b>Where does the song start?</b> Skip it if the song starts right away. If the recording has an intro that isn't in the tab (a YouTube video often does), click where the song starts on the waveform and press <b>Song starts after here</b> (<kbd>I</kbd>): the intro turns grey. For an exact start, click bar 1 and press <b>Bar 1 starts here</b> (<kbd>B</kbd>).</li>
-          <li><b>Auto-sync</b> (<kbd>A</kbd>): the app follows the notes of the tab through the recording and puts a marker on every bar, also where the tempo changes. If the recording plays a repeat only once (covers often do), it notices; you can also set it under the button.</li>
+          <li><b>Auto-sync</b> (<kbd>A</kbd>): the app finds where the song starts, then follows it bar by bar on its beat, with the notes of the tab telling the beats apart, and puts a marker on every bar, also where the tempo changes. A backing track without the tab's part (no bass on a bass tab) is followed by its beat alone. If the recording plays a repeat only once (covers often do), it notices; you can also set it under the button.</li>
           <li><b>Check</b>: bars it isn't sure about are orange. <b>Check next</b> (<kbd>N</kbd>) plays from just before one; if it's right press <b>✓ It's right</b> (<kbd>Enter</kbd>), if not drag the marker to where the bar starts and press <b>Re-sync after bar …</b>, which finds the bars after it again (the next bar turns orange so you check it too). Nothing orange? <b>▶ Play from bar 1</b> and listen once. A click sounds on every marker while it plays.</li>
         </ol></li>
       <li><b>Undo</b> / <b>Redo</b> (<kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>) take back any step. <b>Save &amp; use recording</b> when it sounds right.</li>
@@ -130,7 +133,7 @@ const GUIDE = [
       <li>Open or drop a <code>.pdf</code> (e.g. an erhu jianpu score). It's kept in the Library like a tab.</li>
       <li>Drag a box on the page to highlight it in a colour, pin a <b>Note</b> or name a <b>Section</b>. Click a highlight to recolour it, or press <kbd>Delete</kbd> to remove it.</li>
       <li><b>Sound ▾</b> → <b>+ Add recording…</b> adds an MP3; its waveform appears at the bottom. Click it to jump, drag on it to loop that part. Speed slows it without changing the pitch.</li>
-      <li><b>Follow…</b> (in the <b>Sound ▾</b> menu) sets up follow-along: press Play and tap <kbd>T</kbd> as each line starts (<b>Line by line</b>) or as each page starts (<b>Page turns</b>). Then the current line is highlighted, the page scrolls by itself, and clicking a line jumps there.</li>
+      <li><b>Follow…</b> (in the <b>Sound ▾</b> menu) sets up follow-along: press Play and tap <kbd>T</kbd> as each line starts (<b>Line by line</b>) or as each page starts (<b>Page turns</b>). When the music goes back to an earlier line or page (a repeat or D.S.), click it on the page as it starts, then carry on with <kbd>T</kbd>. Once it's set up, the current line is highlighted, the page scrolls by itself, and clicking a line jumps there.</li>
       <li>No recording? <b>Click</b> practises with metronome clicks only; the tempo button (e.g. ♩=72) sets the tempo and beats per bar.</li>
     </ol>
     <p class="g-tip"><kbd>←</kbd> and <kbd>→</kbd> go back or forward 5 seconds. Click the title at the top to rename the score.</p>`],

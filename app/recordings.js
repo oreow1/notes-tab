@@ -188,46 +188,114 @@ function autoSyncBars(on, tl, dur, anchor, after = null) {
   return { times: fine.filter(x => x < dur), tempoRatio: k, fit: best.s };
 }
 
-/* Sharpen bar starts found by pitch (accurate to a frame, 50 ms or so) on the note attacks: each bar moves to where
-   its beats line up best with attacks within ±75 ms, if the attacks there are clear (bowed or sung notes often
-   have none, and then the pitch timing is kept). A bar marked doubtful is also tried where its neighbours say it
-   should be (the slow start of a bowed note can hide the first bar from the pitch matching); the place with the
-   clearer attacks wins. tl: the bars of times, in playing order. */
-function refineOnOnsets(on, tl, times, dur, doubt = []) {
-  const step = 64 / 11025, out = times.slice();
+/* Follow the bars through the recording on its note attacks, one after another, at the recording's own slowly
+   changing tempo. Each bar is looked for where the bars before it say it should start and, when given, where the
+   pitch matching heard it (guide); the place where its beats land on the clearest attacks wins. A band or a drum
+   track is followed to within a few ms this way, where the pitch matching alone can be a few tenths of a second off
+   (or lost, on a backing track without the tab's part). Where neither place lands on clear attacks (bowed or sung
+   notes, a held chord, a slowing down) the guide's time is kept, else the bars before it decide.
+   With an attack on every beat, a bar placed a beat early or late lands on attacks just as well, so when the notes
+   can be heard (pitch: { sc, rc } from alignByPitch), the bar is also tried a beat either side and the notes decide.
+   tl: the bars in playing order; start: where the first one starts; k: the tempo against the tab to begin with.
+   Returns { times, weak (per bar: true = no clear attacks there) }. */
+function followBars(on, tl, start, k, dur, guide = null, pitch = null, seed = null) {
+  const step = 64 / 11025, W = on.wide, clearAt = on.strong * 0.45;
   const tabLen = i => (tl[i].endMs - tl[i].startMs) / 1000;
-  // the bar's length in the recording compared with the tab (its local tempo)
-  const ratioAt = i => {
-    if (i + 1 < times.length && !doubt[i + 1]) return (times[i + 1] - times[i]) / tabLen(i);
-    if (i > 0) return (times[i] - times[i - 1]) / tabLen(i - 1);
-    return 1;
-  };
-  const best = (t0, i, k) => {
-    const n = Math.max(1, S.score.masterBars[tl[i].index]?.timeSignatureNumerator || 4), L = tabLen(i);
-    const sc = t => { let s = 0; for (let j = 0; j < n; j++) { const f = on.frame(t + k * L * j / n); if (f >= 0 && f < on.n) s += (j ? 1 : 1.6) * on.smooth[f]; } return s; };
-    const at0 = sc(t0); let bs = at0, bd = 0;
-    for (let d = -13; d <= 13; d++) { if (!d) continue; const v = sc(t0 + d * step) - Math.abs(d) * on.strong * 0.01; if (v > bs) { bs = v; bd = d; } }
-    const clear = bd && bs > on.strong * 0.6 && bs > at0 * 1.15;
-    return { t: clear ? t0 + bd * step : t0, s: bs, clear: bs > on.strong * 0.6 };
-  };
-  for (let i = 0; i < times.length; i++) {
-    if (times[i] > dur) continue;
-    const k = Math.max(0.5, Math.min(2, ratioAt(i) || 1));
-    let r = best(times[i], i, k);
-    // the first bar is always checked too: the walk may start anywhere, and a slow first note can make it start late
-    if (doubt[i] || i === 0) {
-      // where the neighbours put it: from the bar after (going back by this bar's length, at the tempo of the bars
-      // after it), or from the bar before
-      const nb = i + 1 < times.length && (!doubt[i + 1] || i === 0) ? times[i + 1] - tabLen(i) * (i + 2 < times.length ? (times[i + 2] - times[i + 1]) / tabLen(i + 1) : k)
-        : i > 0 ? out[i - 1] + tabLen(i - 1) * k : null;
-      if (nb != null && Math.abs(nb - times[i]) > 0.06) {
-        const r2 = best(nb, i, k);
-        if (r2.s > r.s * 1.1 || (!r.clear && (i === 0 || i === times.length - 1))) r = r2;
+  const beatsOf = i => { const n = Math.max(1, S.score.masterBars[tl[i].index]?.timeSignatureNumerator || 4); return Array.from({ length: n }, (_, j) => [j / n, j ? 1 : 1.6]); };
+  // where the tab's part strikes its notes in the bar (fractions of the bar; the first beat counts more): when its
+  // notes are heard, a bar lines up with its own rhythm, which a syncopated note a 16th off the beat can't fake
+  const pats = new Map();
+  const patternOf = i => {
+    const idx = tl[i].index; if (pats.has(idx)) return pats.get(idx);
+    const ticks = S.score.masterBars[idx]?.calculateDuration() || 1, at = new Map();
+    for (const st of S.score.tracks[S.trackIdx]?.staves || []) {
+      if (st.isPercussion) continue;
+      for (const v of st.bars[idx]?.voices || []) for (const bt of v.beats) {
+        if (bt.isRest || !bt.notes.some(n => !n.isTieDestination)) continue;
+        const p = bt.playbackStart / ticks; if (p >= 0 && p < 1) at.set(Math.round(p * 192), p);
       }
     }
-    out[i] = r.t;
+    const nb = beatsOf(i).length, ps = [...at.values()].sort((x, y) => x - y);
+    const out = ps.length >= 2 ? ps.map(p => [p, p === 0 ? 1.6 : Math.abs(p * nb - Math.round(p * nb)) < 1e-6 ? 1 : 0.7]) : null;
+    pats.set(idx, out); return out;
+  };
+  // how strong the attacks are where the bar's notes (or else its beats) are, if it starts at t0 and lasts r times
+  // its tab length
+  const barScore = (i, t0, r, env, grid = false) => {
+    let s = 0, w = 0;
+    for (const [p, wt] of (!grid && pitch && patternOf(i)) || beatsOf(i)) { const f = on.frame(t0 + r * tabLen(i) * p); if (f >= 0 && f < on.n) s += wt * env[f]; w += wt; }
+    return s / w;
+  };
+  const look = (i, t, r, span, env, pen, grid = false) => {
+    let bt = t, bs = barScore(i, t, r, env, grid);
+    for (let d = -span; d <= span; d++) { if (!d) continue; const v = barScore(i, t + d * step, r, env, grid) - Math.abs(d) * pen; if (v > bs) { bs = v; bt = t + d * step; } }
+    return { t: bt, s: bs };
+  };
+  const med = a => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; };
+  // how well the notes of this bar and the 3 after it match the recording, if this bar starts at t0 at tempo ratio r
+  // (over 4 bars, so only a lasting slip of a beat counts, not one bar whose notes look alike a beat later)
+  const notesAt = pitch && ((i, t0, r) => {
+    const { sc, rc } = pitch, hop = rc.hop, a = sc.barAt[i], b = i + 4 < sc.barAt.length ? sc.barAt[i + 4] : sc.n;
+    let s = 0, c = 0;
+    for (let f = Math.ceil(a); f < Math.min(sc.n, b); f++) {
+      if (sc.quiet[f]) continue;
+      const j = Math.round((t0 + (f - a) * hop * r) / hop); if (j < 0 || j >= rc.n) continue;
+      c++; if (rc.quiet[j]) continue;
+      let d = 0; for (let q = 0; q < 12; q++) d += sc.ch[f * 12 + q] * rc.ch[j * 12 + q];
+      s += d;
+    }
+    return c >= 8 ? s / c : null; // too few notes (rests) to tell
+  });
+  // seed: the tempo of the bars just before (a re-sync follows on at the speed they were played)
+  const times = [], weak = [], fixed = [], ratios = seed ? [...seed] : [];
+  for (let i = 0; i < tl.length; i++) {
+    const r = ratios.length ? med(ratios.slice(-4)) : k;
+    const pred = i ? times[i - 1] + r * tabLen(i - 1) : start;
+    if (pred > dur) break;
+    const g = guide && guide[i] != null && isFinite(guide[i]) ? guide[i] : null;
+    // [time, handicap, a beat's shift]: the guide has to be clearly better than the tempo's own prediction, which a
+    // syncopated note a 16th either side of the beat can otherwise outscore
+    const cands = [[pred, 0, false]]; if (g != null && Math.abs(g - pred) > 2 * step) cands.push([g, 0.15, false]);
+    const beat = r * tabLen(i) / beatsOf(i).length;
+    // a beat either side: only when the notes say so clearly (a riff that repeats every beat can't tell them apart)
+    if (notesAt && i) cands.push([pred - beat, 0.5, true], [pred + beat, 0.5, true]);
+    let best = null, nvPred;
+    for (const [c, less, shift] of cands) {
+      const x = look(i, c, r, i < 2 ? 20 : 8, W, on.strong * 0.004); // ±46 ms; the first bars ±115 ms (the start is less sure)
+      // attacks (up to 1.5 × a strong one) and, when heard, the notes: they tell the beats of a bar apart, but not
+      // places closer than half a beat (there the attacks decide)
+      const near = c !== pred && Math.abs(c - pred) < beat / 2;
+      const nv = !notesAt ? null : near && nvPred !== undefined ? nvPred : notesAt(i, x.t, r);
+      if (c === pred) nvPred = nv;
+      x.v = Math.min(1.5, x.s / on.strong) + (nv != null ? 3 * nv : 0) - less; x.shift = shift;
+      if (!best || x.v > best.v) best = x;
+    }
+    let t, isWeak = best.s < clearAt;
+    if (!isWeak) t = look(i, best.t, r, 4, on.smooth, 0, true).t; // on the sharp attack curve and the beats, within ±23 ms
+    else t = pred; // no clear attack (a rest, a held note): where the tempo says
+    if (i && t <= times[i - 1] + 0.3 * r * tabLen(i - 1)) { t = pred; isWeak = true; } // never run backwards
+    // the tempo follows bars that land on clear attacks; a beat's shift corrects where the bar is, not the tempo,
+    // and a sudden jump in length is a misplaced bar rather than a tempo change
+    const nr = i ? (t - times[i - 1]) / tabLen(i - 1) : 0;
+    if (i && !isWeak && !weak[i - 1] && !best.shift && Math.abs(nr / r - 1) < 0.05) ratios.push(nr);
+    times.push(t); weak.push(isWeak);
   }
-  return out;
+  // one bar a beat short and the next a beat long (or the other way round): that bar was put a beat off, so it goes
+  // back between its neighbours (and stays marked to check)
+  for (let i = 1; i + 1 < times.length; i++) {
+    const a = (times[i] - times[i - 1]) / tabLen(i - 1), b = (times[i + 1] - times[i]) / tabLen(i);
+    const around = [];
+    for (let j = Math.max(1, i - 5); j <= Math.min(times.length - 1, i + 6); j++) if (j !== i && j !== i + 1) around.push((times[j] - times[j - 1]) / tabLen(j - 1));
+    if (around.length < 3) continue;
+    const m = med(around);
+    if (Math.abs(a / m - 1) > 0.12 && Math.abs(b / m - 1) > 0.12 && (a - m) * (b - m) < 0 && Math.abs((a + b) / 2 / m - 1) < 0.04) {
+      times[i] = times[i - 1] + (times[i + 1] - times[i - 1]) * tabLen(i - 1) / (tabLen(i - 1) + tabLen(i));
+      weak[i] = fixed[i] = true;
+    }
+  }
+  // a first bar without attacks (a pickup of rests, a soft entry): where the bar after it says
+  if (weak[0] && times.length > 1 && !weak[1]) times[0] = Math.max(0, times[1] - (ratios[0] ?? k) * tabLen(0));
+  return { times, weak, fixed };
 }
 /* Auto-sync: find the bars of tl (from bar fromBar on) in the recording, by pitch, sharpened on the attacks; falls
    back to the attacks alone for drum parts. opts: after, anchor, fromBar, fromTime (see alignByPitch), rc (reuse).
@@ -248,17 +316,159 @@ function tempoJumps(times, tl, doubt) {
   return out;
 }
 function autoSyncAll(wave, on, tl, opts = {}) {
-  const from = opts.fromBar || 0;
+  const from = opts.fromBar || 0, sub = tl.slice(from), at0 = sub[0].startMs;
+  const rel = sub.map(b => ({ ...b, startMs: b.startMs - at0, endMs: b.endMs - at0 }));
   const p = alignByPitch(wave.data, wave.sr, tl, wave.dur, opts);
-  if (p) {
-    const sub = tl.slice(from);
-    const times = refineOnOnsets(on, sub, p.times, wave.dur, tempoJumps(p.times, sub, p.doubt));
-    return { times, doubt: tempoJumps(times, sub, p.doubt), ratio: p.ratio, mean: p.mean, how: 'pitch', rc: p.rc };
+  // a re-sync: how fast the bars before the marker were played (their markers are taken to be right)
+  const seed = [], before = opts.before || [];
+  for (let j = 0; j < before.length; j++) {
+    const b = tl[from - before.length + j], next = j + 1 < before.length ? before[j + 1] : opts.fromTime;
+    const len = b ? (b.endMs - b.startMs) / 1000 : 0;
+    if (len > 0 && next != null && next > before[j]) seed.push(Math.max(0.5, Math.min(2, (next - before[j]) / len)));
   }
-  // no notes to follow (drums): the attacks, at one steady tempo
-  const sub = from ? tl.slice(from).map(b => ({ ...b, startMs: b.startMs - tl[from].startMs, endMs: b.endMs - tl[from].startMs })) : tl;
-  const r = autoSyncBars(on, sub, wave.dur, opts.fromTime ?? opts.anchor ?? null, opts.after ?? null);
-  return { times: r.times, doubt: r.times.map(() => false), ratio: r.tempoRatio, mean: null, how: 'beat' };
+  const seedK = seed.length ? [...seed].sort((x, y) => x - y)[seed.length >> 1] : null;
+  // opts.how: 'notes' or 'beat' to choose the method; otherwise the tab's notes are followed unless they aren't
+  // really in the recording (a backing track without this part), when its beat is followed
+  const lost = opts.how === 'beat' || (opts.how !== 'notes' && p && !p.rig.clear && p.mean > 0.33);
+  if (p && !lost) {
+    const start = opts.fromTime ?? (p.rig.clear && opts.anchor == null ? p.rig.o : p.times[0]);
+    const k = seedK ?? (p.rig.clear ? p.rig.k : p.ratio || 1);
+    const f = followBars(on, sub, start, k, wave.dur, p.times, { sc: p.sc, rc: p.rc }, seed.length ? seed : null);
+    if (opts.fromTime != null) f.times[0] = opts.fromTime;
+    const doubt = tempoJumps(f.times, sub, f.weak.map((w, i) => (w && !!p.doubt[i]) || !!f.fixed[i]));
+    return { times: f.times, doubt, ratio: tempoOf(f.times, rel), mean: p.mean, how: 'pitch', rc: p.rc };
+  }
+  // no notes to follow (drums), or none heard: the beat, found at one steady tempo, then followed bar by bar
+  const r = autoSyncBars(on, rel, wave.dur, opts.fromTime ?? opts.anchor ?? null, opts.after ?? null);
+  const f = followBars(on, sub, opts.fromTime ?? r.times[0] ?? 0, seedK ?? r.tempoRatio, wave.dur, null, null, seed.length ? seed : null); // a re-sync follows on from the marker
+  if (opts.fromTime != null) f.times[0] = opts.fromTime;
+  return { times: f.times, doubt: tempoJumps(f.times, sub, f.weak), ratio: tempoOf(f.times, rel), mean: p?.mean ?? null, how: p ? 'backing' : 'beat', rc: p?.rc };
+}
+/* Copy the bar markers of one recording to another of the same song. Two recordings built on the same track (an
+   original and its backing track, a cover played over it) are lined up on their attacks, to the millisecond; two
+   performances (the original and a cover, a stem from another mix) by their notes, then each bar is put on the
+   target's own attacks, bar by bar along the tab (tl: the bars in playing order, as the source's markers are).
+   srcW/dstW: decodeMono()s, srcOn/dstOn: their onsetEnvelope()s, times: the source's markers.
+   Returns { times, doubt, how: 'attacks' | 'notes' } or null when the two don't line up. */
+function transferSync(srcW, srcOn, dstW, dstOn, times, tl) {
+  const a = transferByAttacks(srcOn, dstOn, times);
+  if (a && a.doubt.filter(Boolean).length <= times.length * 0.25) return { ...a, how: 'attacks' };
+  const n = transferByNotes(srcW, dstW, dstOn, times);
+  if (!n) return a ? { ...a, how: 'attacks' } : null;
+  // the bars followed on the target's attacks at its own tempo, with the copy as the guide
+  const len = i => (tl[i].endMs - tl[i].startMs) / 1000;
+  const rs = n.times.slice(1).map((t, i) => (t - n.times[i]) / Math.max(0.1, len(i))).sort((x, y) => x - y);
+  const f = followBars(dstOn, tl, n.times[0], rs[rs.length >> 1] || 1, dstW.dur, n.times);
+  // to check: a quiet bar where the copy found no clear attack either, a bar put back, a sudden change of tempo
+  return { times: f.times, doubt: tempoJumps(f.times, tl, f.weak.map((w, i) => (w && n.doubt[i] !== false) || !!f.fixed[i])), how: 'notes' };
+}
+function transferByNotes(srcW, dstW, dstOn, times) {
+  const hop = 0.1;
+  const A = recordingChroma(srcW.data, srcW.sr, hop), B = recordingChroma(dstW.data, dstW.sr, hop);
+  const i0 = Math.max(0, Math.floor((times[0] - 4) / hop)), i1 = Math.min(A.n, Math.ceil((times[times.length - 1] + 4) / hop));
+  // how alike the notes are with the source's frames i (from a to b, every st) heard at o + k * t in the target
+  // (in-between target frames blended)
+  const like = (a, b, st, o, k) => {
+    let s = 0, c = 0;
+    for (let i = a; i < b; i += st) {
+      if (A.quiet[i]) continue;
+      const x = (o + k * i * hop) / hop, j = Math.floor(x), f = x - j;
+      if (j < 0 || j + 1 >= B.n || B.quiet[j]) continue;
+      let d = 0; for (let q = 0; q < 12; q++) d += A.ch[i * 12 + q] * ((1 - f) * B.ch[j * 12 + q] + f * B.ch[(j + 1) * 12 + q]);
+      s += d; c++;
+    }
+    return c > (b - a) / st / 3 ? s / c : 0;
+  };
+  // 1. one start and tempo for the whole song: target = o + k * source
+  let best = { v: 0 }, second = 0;
+  for (let k = 0.97; k <= 1.0301; k += 0.0025) for (let o = -60; o <= 60; o += 0.3) {
+    const v = like(i0, i1, 4, o, k);
+    if (v > best.v) { if (best.o == null || Math.abs(o - best.o) > 1.5) second = Math.max(second, best.v); best = { v, o, k }; }
+    else if (Math.abs(o - best.o) > 1.5 && v > second) second = v;
+  }
+  if (best.v - second < 0.05) return null; // no start stands out: not the same song, or too different
+  for (let k = best.k - 0.0025; k <= best.k + 0.0026; k += 0.0005) for (let o = best.o - 0.4; o <= best.o + 0.4; o += 0.05) {
+    const v = like(i0, i1, 1, o, k); if (v > best.v) best = { ...best, v, o, k };
+  }
+  // 2. each bar: the notes from 3 s before to 5 s after it, lined up within ±0.6 s, following any drift; then put on
+  // the target's own attack where there is a clear one
+  const out = [], doubt = [];
+  let drift = 0, last = -1;
+  for (const t of times) {
+    const a = Math.max(0, Math.round((t - 3) / hop)), b = Math.min(A.n, Math.round((t + 5) / hop));
+    let bv = -1, bd = 0, sum = 0, n = 0;
+    for (let d = -0.6; d <= 0.6001; d += 0.025) { const v = like(a, b, 1, best.o + drift + d, best.k); sum += v; n++; if (v > bv) { bv = v; bd = d; } }
+    let sure = bv - sum / n > 0.03;
+    if (sure) drift += 0.5 * bd;
+    let d = best.o + drift + best.k * t;
+    if (sure) d = best.o + (drift - 0.5 * bd) + bd + best.k * t;
+    const snapped = snapToOnset(dstOn, d);
+    if (snapped !== d) d = snapped; else sure = false; // no clear attack where the bar should start
+    if (d <= last + 0.2) { d = last + 0.2; sure = false; }
+    out.push(d); doubt.push(!sure); last = d;
+  }
+  return { times: out, doubt, rate: best.k, offset: best.o };
+}
+function transferByAttacks(src, dst, times) {
+  if (!times.length) return null;
+  const step = 64 / 11025, C = 8, cs = step * C; // coarse frames: 46 ms
+  const coarse = on => { const n = Math.floor(on.n / C), a = new Float32Array(n); for (let i = 0; i < n; i++) { let m = 0; for (let j = 0; j < C; j++) { const v = on.env[i * C + j]; if (v > m) m = v; } a[i] = Math.min(1, m / on.strong); } return a; };
+  const sc = coarse(src), dc = coarse(dst);
+  // normalized correlation of a stretch of a (from a0, length len) with b from b0
+  const ncc = (a, a0, b, b0, len) => {
+    let sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0, n = 0;
+    for (let i = 0; i < len; i++) { const x = a[a0 + i], y = b[b0 + i]; if (x === undefined || y === undefined) continue; sa += x; sb += y; saa += x * x; sbb += y * y; sab += x * y; n++; }
+    if (n < len * 0.8) return -1;
+    const va = saa - sa * sa / n, vb = sbb - sb * sb / n;
+    return va > 1e-9 && vb > 1e-9 ? (sab - sa * sb / n) / Math.sqrt(va * vb) : -1;
+  };
+  // 1. stretches of 12 s around every few markers, found anywhere in the target
+  const L = Math.round(12 / cs), anchors = [], every = Math.max(1, Math.floor(times.length / 12));
+  for (let i = 0; i < times.length; i += every) {
+    const a0 = Math.round(times[i] / cs) - Math.round(L / 3); if (a0 < 0 || a0 + L > sc.length) continue;
+    let best = -1, bo = 0, second = -1;
+    for (let b0 = 0; b0 + L <= dc.length; b0++) { const v = ncc(sc, a0, dc, b0, L); if (v > best) { if (Math.abs(b0 - bo) > 4) second = Math.max(second, best); best = v; bo = b0; } else if (Math.abs(b0 - bo) > 4 && v > second) second = v; }
+    if (best > 0.35 && best - second > 0.05) anchors.push([times[i], times[i] + (bo - a0) * cs]);
+  }
+  if (anchors.length < 2) return null;
+  // the straight line most stretches agree on: target = a + b * source
+  let fit = null;
+  for (let x = 0; x < anchors.length; x++) for (let y = x; y < anchors.length; y++) {
+    const [s1, d1] = anchors[x], [s2, d2] = anchors[y];
+    const b = y === x || Math.abs(s2 - s1) < 5 ? 1 : (d2 - d1) / (s2 - s1); if (b < 0.85 || b > 1.15) continue;
+    const a = d1 - b * s1, inl = anchors.filter(([s, d]) => Math.abs(a + b * s - d) < 0.25).length;
+    if (!fit || inl > fit.inl) fit = { a, b, inl };
+  }
+  if (!fit || fit.inl < Math.max(2, anchors.length * 0.5)) return null;
+  // 2. each bar: the attacks from a second before it to three after, lined up within ±0.35 s of where it should be
+  const se = src.smooth, de = dst.smooth, span = Math.round(0.35 / step), pre = Math.round(1 / step), len = Math.round(4 / step);
+  const out = [], doubt = [];
+  let drift = 0, last = null;
+  for (let i = 0; i < times.length; i++) {
+    const pred = fit.a + fit.b * times[i] + drift;
+    const a0 = src.frame(times[i]) - pre, b0 = dst.frame(pred) - pre;
+    let best = -1, bl = 0;
+    if (a0 >= 0 && a0 + len < src.n) for (let l = -span; l <= span; l++) { const v = ncc(se, a0, de, b0 + l, len) - Math.abs(l) * 0.0004; if (v > best) { best = v; bl = l; } }
+    let t = pred + bl * step, sure = best > 0.3;
+    if (!sure) t = pred;
+    else drift += 0.5 * (t - (fit.a + fit.b * times[i]) - drift);
+    if (last != null && t <= last + 0.2) { t = Math.max(pred, last + 0.2); sure = false; }
+    out.push(t); doubt.push(!sure); last = t;
+  }
+  return { times: out, doubt, rate: fit.b, offset: fit.a };
+}
+/* A recording's sound as one channel at 11025 Hz, for the analysis: { data, sr, dur }. */
+async function decodeMono(bytes) {
+  const ctx = new OfflineAudioContext(1, 1, 11025);
+  const buf = await ctx.decodeAudioData(bytes.slice(0));
+  const n = buf.length, ch = buf.numberOfChannels, data = new Float32Array(n);
+  for (let c = 0; c < ch; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / ch; }
+  return { data, sr: buf.sampleRate, dur: buf.duration };
+}
+/* The recording's overall tempo against the tab (for the BPM shown). */
+function tempoOf(times, rel) {
+  const n = times.length - 1; if (n < 1) return 1;
+  return (times[n] - times[0]) / Math.max(0.1, (rel[n].startMs - rel[0].startMs) / 1000);
 }
 
 /* Repeats a recording may play only once (a cover or a radio edit often skips them). Only plain repeats without
@@ -480,7 +690,8 @@ async function openSync() {
     view.start = Math.max(0, taps[0] - 1);
     const bpm = Math.round((S.score.tempo || 120) / (r.ratio || 1)), nd = doubt.filter(Boolean).length;
     const skipped = skips.join() !== had ? ` It seems to play ${plainRepeats().filter(x => skips.includes(x.end)).map(x => `bars ${x.start + 1}–${x.end + 1}`).join(' and ')} only once (change it under step 2).` : '';
-    autoNote.textContent = `Found ${taps.length} bars from ${fmtTimeFine(taps[0])}, about ${bpm} BPM` + (r.how === 'beat' ? ', from the beat (no notes to follow).' : '.');
+    autoNote.textContent = `Found ${taps.length} bars from ${fmtTimeFine(taps[0])}, about ${bpm} BPM` + (r.how === 'beat' ? ', from the beat (no notes to follow).'
+      : r.how === 'backing' ? ', from the beat: the tab’s notes aren’t clearly in this recording (a backing track without this part?).' : '.');
     toast(`Placed ${taps.length} bar markers, bar 1 at ${fmtTimeFine(taps[0])}.` + skipped + (nd ? ` ${nd} to check (orange): step 3.` : ' Play it to check.') +
       (anchor != null || introEnd != null ? '' : ' Wrong start? Mark the intro in step 1 and auto-sync again.'));
   });
@@ -531,10 +742,7 @@ async function openSync() {
   const view = { start: 0, len: 8 };
   (async () => {
     try {
-      const ctx = new OfflineAudioContext(1, 1, 11025);
-      const buf = await ctx.decodeAudioData(a.data.slice(0));
-      const n = buf.length, ch = buf.numberOfChannels, data = new Float32Array(n);
-      for (let c = 0; c < ch; c++) { const d = buf.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / ch; }
+      const { data, sr, dur } = await decodeMono(a.data), n = data.length;
       const B = 900, peaks = new Float32Array(B), per = n / B;
       let max = 0;
       for (let b = 0; b < B; b++) {
@@ -542,9 +750,9 @@ async function openSync() {
         for (let i = Math.floor(b * per); i < s1; i++) { const v = data[i] < 0 ? -data[i] : data[i]; if (v > m) m = v; }
         peaks[b] = m; if (m > max) max = m;
       }
-      wave = { data, sr: buf.sampleRate, dur: buf.duration, peaks, max: max || 1 };
+      wave = { data, sr, dur, peaks, max: max || 1 };
       waveMsg.hidden = true;
-      setTimeout(() => { try { onsets = onsetEnvelope(data, buf.sampleRate); refresh(); } catch (e) { console.warn(e); } }, 0);
+      setTimeout(() => { try { onsets = onsetEnvelope(data, sr); refresh(); } catch (e) { console.warn(e); } }, 0);
       if (taps.length) view.start = Math.max(0, taps[0] - 2);
     } catch (e) {
       console.warn(e);

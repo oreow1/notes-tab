@@ -1,7 +1,7 @@
 'use strict';
 /* ==================================================================
    Edit notes: add, change and delete notes in the score itself.
-   Press Edit (E), click a note: a small palette opens right above it.
+   Press Edit (E), click a note: the edit bar under the sheet (editdock.js) changes it.
    Each change is saved into the song (as a Guitar Pro 7 file; the file you opened is kept as the original),
    and fingering labels on the bar move along with their notes.
    ================================================================== */
@@ -11,9 +11,12 @@ const LETTERS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', '
 const LENGTHS = [[1, '𝅝', '1', 'Whole'], [2, '𝅗𝅥', '½', 'Half'], [4, '♩', '¼', 'Quarter'], [8, '♪', '⅛', 'Eighth'], [16, '𝅘𝅥𝅯', '1/16', 'Sixteenth']];
 const EditHist = { songId: null, undo: [], redo: [] };
 /* An undo step: the song file (and the original it came from), its labels, and the picked note. */
-const editSnap = rec => ({ file: rec.file, fileOrig: rec.fileOrig, pitched: rec.pitched, look: rec.look, keep: rec.keep, fingers: JSON.stringify(rec.fingers), sel: S.nsel ? { ...S.nsel } : null });
+/* (Bar notes, sections, highlights and the loop are in it too: adding or deleting a bar moves them.) */
+const editSnap = rec => ({ file: rec.file, fileOrig: rec.fileOrig, pitched: rec.pitched, look: rec.look, keep: rec.keep, fingers: JSON.stringify(rec.fingers),
+  marks: JSON.stringify({ notes: rec.notes, sections: rec.sections, highlights: rec.highlights, loopRange: rec.prefs?.loopRange ?? null }), sel: S.nsel ? { ...S.nsel } : null });
 function editRestoreSnap(rec, st) {
   rec.file = st.file; rec.fingers = JSON.parse(st.fingers); S.nsel = st.sel;
+  if (st.marks) { const m = JSON.parse(st.marks); rec.notes = m.notes; rec.sections = m.sections; rec.highlights = m.highlights; if (rec.prefs) rec.prefs.loopRange = m.loopRange; }
   if (st.fileOrig) { rec.fileOrig = st.fileOrig; rec.pitched = st.pitched; rec.look = st.look; rec.keep = st.keep; } else { delete rec.fileOrig; delete rec.pitched; delete rec.look; delete rec.keep; }
 }
 
@@ -194,23 +197,22 @@ function reloadScore(file, play = false) {
   catch (e) { toast('The song could not be read again: ' + e.message, true); return; }
   if (S.song.fileOrig) { unstringTracks(sc, S.song.pitched); applyFileLook(sc, S.song.look); applyKeptMarks(sc, S.song.keep); }
   if (S.playing) api.stop();
-  const bt = S.score?.backingTrack, top = $('#sheetScroll').scrollTop;
+  const bt = S.score?.backingTrack;
   if (bt) sc.backingTrack = bt;
   S.score = sc; const heard = play ? selBeat() : null; S.tlCache = null; S.tempoCache = null; S.beatMap = null; S.repeatOrig = null; S.bpmShown = null;
   applyStaveProfile(false);
   if (S.source === 'audio') { applyRepeatSkips(S.song.sync?.skips || []); applySyncPoints(); }
   api.renderScore(sc, [S.trackIdx]);
-  // put the page back where it was once it is drawn, and let you hear the changed note
+  // once it is drawn (steady.js keeps your place on the page): let you hear the changed note
   const done = () => {
     api.postRenderFinished.off?.(done);
-    $('#sheetScroll').scrollTop = top;
     if (S.nselScrollAfterDraw) { S.nselScrollAfterDraw = false; S.nselScroll = true; drawOverlay(); } // typing moved on while it was drawn
     if (heard?.notes.length && S.source === 'synth') try { api.playBeat?.(heard); } catch { /* no sound is fine */ }
   };
   api.postRenderFinished.on(done);
 }
 
-/* ---- the changes the palette makes ---- */
+/* ---- the changes the edit bar makes ---- */
 /* Change the picked note's pitch (or put a note on a rest): pick(beat, note) gives the new pitch. Its label goes with it. */
 function editPitch(pick, acc = 0) {
   const k = S.nsel; let old = null, now = null;
@@ -375,7 +377,7 @@ function editUndo(redo = false) {
   const st = from.pop();
   to.push(editSnap(rec));
   editRestoreSnap(rec, st);
-  saveSong(); reloadScore(rec.file); renderSelection();
+  saveSong(); reloadScore(rec.file); renderSelection(); renderPanel();
 }
 async function editRestoreOriginal() {
   const rec = S.song; if (!rec?.fileOrig) return;
@@ -480,19 +482,24 @@ async function editWords() {
 }
 
 /* ---- edit mode ---- */
-function setEditMode(on) {
+/* Edit mode, on the given tab of the edit bar (or the last one used). */
+function setEditMode(on, tab = null) {
   if (on && (S.kind !== 'tab' || !S.score)) return;
-  if (on && S.score.tracks[S.trackIdx]?.staves[0]?.isPercussion) { toast('Drum parts can’t be edited here. Pick another part first.'); return; }
-  if (on && S.fmode) setFingerMode(false);
+  if (tab && on) setEditTab(tab);
+  if (on && S.emode) return;
+  if (on && S.score.tracks[S.trackIdx]?.staves[0]?.isPercussion && S.etab !== 'finger') { toast('Drum notes can’t be edited here: only their labels (G).'); setEditTab('finger'); }
   if (on && Ink.on) setDrawMode(false);
-  S.emode = on; S.nsel = null; S.nselTo = null;
+  if (on && S.fedit) closeFingerEdit(true);
+  S.emode = on; S.nsel = null; S.nselTo = null; S.fpre = null;
   if (on && S.sel) S.sel = null; // a bar picked before is not part of editing (the loop stays)
   document.body.classList.toggle('edit-mode', on);
   $('#btnEdit').classList.toggle('on', on);
-  drawOverlay(); renderSelection();
+  syncInkUi(); // the fullscreen side bar's fingering button
+  applyMultiRest(); // empty bars show one by one while editing, so each can be clicked
+  drawOverlay(); renderSelection(); renderEditDock();
 }
 function editClick(e) {
-  if (!S.emode || e.button !== 0 || e.target.closest('.note-pal')) return;
+  if (!S.emode || e.button !== 0) return;
   e.preventDefault(); e.stopPropagation();
   const bl = S.api.boundsLookup; if (!bl) return;
   const r = $('#at').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -507,102 +514,17 @@ function editClick(e) {
   selectBeat(beat, note);
   drawOverlay();
 }
-/* Scroll so the palette and the picked note are on screen with some room around them (not hidden under the bottom bar). */
+/* Scroll just enough that the picked note (and its palette, when it floats) is on screen with a little room, smoothly. */
 function keepInView(pal, ring) {
-  const sc = $('#sheetScroll'), v = sc.getBoundingClientRect(), p = pal.getBoundingClientRect(), r = ring.getBoundingClientRect();
-  const top = Math.min(p.top, r.top), bottom = Math.max(p.bottom, r.bottom), m = 60;
-  if (bottom > v.bottom - m) sc.scrollTop += bottom - (v.bottom - m) + v.height * 0.25;
-  else if (top < v.top + m) sc.scrollTop -= (v.top + m) - top + v.height * 0.25;
+  const sc = $('#sheetScroll'), v = sc.getBoundingClientRect(), r = ring.getBoundingClientRect(), p = pal ? pal.getBoundingClientRect() : r;
+  const top = Math.min(p.top, r.top), bottom = Math.max(p.bottom, r.bottom), m = 40;
+  let d = 0;
+  if (bottom > v.bottom - m) d = bottom - (v.bottom - m);
+  if (top - d < v.top + m) d = top - (v.top + m); // never push the top out to show the bottom
+  if (Math.abs(d) > 1) sc.scrollBy({ top: d, behavior: 'smooth' });
 }
 /* After typing a note, go on to the next one (into the next bar too), like typing fingering labels. */
 function editNext() {
   const nb = selBeat()?.nextBeat; if (!nb) return;
   selectBeat(nb, nb.notes[0] || null); S.nselScroll = S.nselScrollAfterDraw = true; drawOverlay();
-}
-/* Keys while a note is picked: digits like the palette, ← → to the next note, Del, Esc. */
-function editKey(e) {
-  if (!S.emode || !S.nsel || e.ctrlKey || e.metaKey || e.altKey) return false;
-  const k = e.key;
-  if (/^[1-7]$/.test(k)) { if (editDegree(+k - 1)) editNext(); return true; } // out of range: stay on it
-  if (k === '0') { if (selNote()) editDelete(); editNext(); return true; }
-  if (k === 'Delete' || k === 'Backspace') { editDelete(); return true; }
-  if (k === 'ArrowLeft' || k === 'ArrowRight') {
-    const b = selBeat(); const nb = k === 'ArrowLeft' ? b?.previousBeat : b?.nextBeat;
-    if (nb) { selectBeat(nb, nb.notes[0] || null); S.nselScroll = true; drawOverlay(); }
-    return true;
-  }
-  if (k === 'ArrowUp' || k === 'ArrowDown') { editShift(k === 'ArrowUp' ? 12 : -12); return true; }
-  if (k === 'Escape') { if (S.nselTo) S.nselTo = null; else S.nsel = null; drawOverlay(); return true; }
-  return false;
-}
-/* The ring around the picked note and the palette right above it (drawn with the rest of the overlay). */
-function drawNotePalette(ov) {
-  const beat = selBeat(); if (!S.emode || !beat) return;
-  const bl = S.api.boundsLookup, note = selNote(beat);
-  const b = note ? noteBounds(beat, note) : bl.findBeat(beat)?.visualBounds; if (!b) return;
-  const ring = h('div', { class: 'fing-ring' }); placeRing(ring, b, 4); ov.append(ring);
-  const run = selRun(beat);
-  if (run.length > 1) for (const rb of run) { const vb = bl.findBeat(rb)?.visualBounds; if (vb && rb !== beat) { const r = h('div', { class: 'fing-ring run' }); placeRing(r, vb, 1); ov.append(r); } }
-  const k = S.nsel, jp = jianpuMode() !== 'off', t = tonicAt(k.bar);
-  const cur = note ? degreeOf(note.realValue, k.bar) : null;
-  const btn = (label, title, fn, on = false, cls = '') => {
-    const el = h('button', { class: 'np-k' + (on ? ' on' : '') + (cls ? ' ' + cls : ''), title, type: 'button' }, ...[label].flat());
-    el.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
-    el.addEventListener('click', e => { e.stopPropagation(); fn(); });
-    return el;
-  };
-  const degLabel = d => jp ? String(d + 1) : LETTERS[(t + SCALE_STEPS[d]) % 12];
-  const pal = h('div', { class: 'note-pal' },
-    h('div', { class: 'np-row' }, h('span', { class: 'np-cap' }, note ? 'Note' : 'Rest →'),
-      ...SCALE_STEPS.map((_, d) => btn(degLabel(d), note ? `Change it to ${degLabel(d)} (${d + 1})` : `Put a ${degLabel(d)} here (${d + 1})`, () => editDegree(d), cur?.d === d && !cur.acc)),
-      btn(jp ? '0' : 'rest', note ? 'Make it a rest (0)' : 'It is a rest', () => { if (note) editDelete(); }, !note)),
-    h('div', { class: 'np-row' },
-      btn('·↑', 'An octave higher (↑)', () => editShift(12)), btn('·↓', 'An octave lower (↓)', () => editShift(-12)),
-      btn('♯', 'A semitone higher, written as a sharp', () => editShift(1, 1), cur?.acc === 1), btn('♭', 'A semitone lower, written as a flat', () => editShift(-1, -1)),
-      h('span', { class: 'np-gap' }), h('span', { class: 'np-cap' }, 'Length'),
-      ...LENGTHS.map(([d, sym, frac, name]) => btn([sym, h('small', {}, frac)], name, () => editLength(d), beat.duration === d, 'np-len')),
-      btn('·', 'Dotted (half as long again)', editDot, beat.dots > 0),
-      btn('⌒', note?.isTieDestination ? 'Tied to the note before (held, not played again): click to untie' : 'Tie it to the same note right before (held, not played again)', editTie, !!note?.isTieDestination)),
-    h('div', { class: 'np-row' }, h('span', { class: 'np-cap' }, run.length > 1 ? `Marks · ${run.length} notes` : 'Marks'),
-      ...DYNS.map(([name, v]) => btn(name, `Dynamic ${name} from here on (again: off)`, () => editDynamic(v), beat.dynamics === v && !!beat.showDynamics, 'np-dyn')),
-      h('span', { class: 'np-gap' }),
-      btn('cresc', 'Crescendo hairpin over the picked notes (Shift+click the last one first)', () => editHairpin(alphaTab.model.CrescendoType.Crescendo), beat.crescendo === alphaTab.model.CrescendoType.Crescendo),
-      btn('dim', 'Diminuendo hairpin over the picked notes (Shift+click the last one first)', () => editHairpin(alphaTab.model.CrescendoType.Decrescendo), beat.crescendo === alphaTab.model.CrescendoType.Decrescendo),
-      btn('⌒ Slur', note?.slurDestination || note?.slurOrigin ? 'Take the slur off this note' : 'Slur to the note you Shift+click', editSlur, !!(note?.slurDestination || note?.slurOrigin))),
-    h('div', { class: 'np-row' },
-      btn('拉 ⊓', '拉 down-bow', () => editBow(alphaTab.model.PickStroke.Down), beat.pickStroke === alphaTab.model.PickStroke.Down),
-      btn('推 V', '推 up-bow', () => editBow(alphaTab.model.PickStroke.Up), beat.pickStroke === alphaTab.model.PickStroke.Up),
-      h('span', { class: 'np-gap' }),
-      btn('stacc.', 'Staccato', editStaccato, !!note?.isStaccato),
-      btn('>', 'Accent', editAccent, note?.accentuated === alphaTab.model.AccentuationType.Normal),
-      btn('ten.', 'Tenuto', editTenuto, note?.accentuated === alphaTab.model.AccentuationType.Tenuto),
-      btn('vib.', 'Vibrato', editVibrato, note?.vibrato > 0),
-      btn('slide', 'Slide into the next note (a shift)', editSlide, !!note?.slideOutType),
-      btn('ferm.', 'Fermata over this note', editFermata, !!beat.voice.bar.masterBar.fermata?.has(beat.playbackStart)),
-      btn('Words…', beat.text ? `Words here: ${beat.text}` : 'Words over the staff here (回忆地, rit. …)', editWords, !!beat.text)),
-    h('div', { class: 'np-row' },
-      btn('+ Before', 'Add a note before this one (the bar gets longer)', () => editAdd(false)),
-      btn('+ After', 'Add a note after this one (the bar gets longer)', () => editAdd(true)),
-      btn('+ Chord', 'Add a note on the same beat, a third above (then pick the note you want)', editChord),
-      btn(note ? 'Delete' : 'Remove rest', note ? 'Turn it into a rest; the bar keeps its length (Del)' : 'Take this rest out of the bar (Del)', editDelete, false, 'np-del'),
-      h('span', { class: 'np-gap' }),
-      btn('▶ Bar', 'Play just this bar', playEditBar),
-      btn('↶', 'Undo (Ctrl+Z)', () => editUndo()), btn('✕', 'Close (Esc)', () => { S.nsel = null; drawOverlay(); })));
-  pal.append(h('div', { class: 'np-hint' }, 'Keys: 1–7 the note, then on to the next · 0 rest · ← → move · ↑ ↓ octave · Del · Esc · Shift+click picks a run for slurs and hairpins'));
-  // a bar that no longer adds up to its time signature says so (in beats of the time signature)
-  const mb = beat.voice.bar.masterBar, want = mb.calculateDuration(), have = beat.voice.beats.reduce((t, x) => t + (x.playbackDuration || 0), 0);
-  if (want > 0 && Math.abs(have - want) > 1) {
-    const unit = 3840 / mb.timeSignatureDenominator, fmt = v => String(Math.round(v / unit * 100) / 100).replace('.5', '½').replace(/^0½$/, '½');
-    pal.append(h('div', { class: 'np-warn' }, `Bar ${k.bar + 1} has ${fmt(have)} beats; ${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator} needs ${mb.timeSignatureNumerator}. ` + (have > want ? 'Shorten or delete a note.' : 'Lengthen a note or add one.')));
-  }
-  // above the note, or below it near the top of the page; kept inside the sheet's width
-  const host = $('#at'), W = host.clientWidth;
-  ov.append(pal);
-  const pw = pal.offsetWidth, ph = pal.offsetHeight;
-  const x = clamp(b.x + b.w / 2 - pw / 2, 4, Math.max(4, W - pw - 4));
-  const above = b.y - ph - 12;
-  pal.style.left = x + 'px';
-  pal.style.top = (above > 4 ? above : b.y + b.h + 12) + 'px';
-  pal.classList.toggle('below', !(above > 4));
-  if (S.nselScroll) { S.nselScroll = false; keepInView(pal, ring); } // typing or arrows ran on past the screen
 }

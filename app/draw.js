@@ -298,7 +298,6 @@ function setDrawMode(on) {
   if (Ink.on === on) { syncInkUi(); return; }
   Ink.on = on;
   if (on) {
-    if (S.fmode) setFingerMode(false, true);
     if (S.emode) setEditMode(false);
     if (S.kind === 'pdf') Pdf.clearSelection(); else clearSelection();
     if (!Prefs.get('ink', true)) { Prefs.set('ink', true); syncViewUi(); }
@@ -357,11 +356,11 @@ function syncInkUi() {
   $('#inkFull').innerHTML = isFull() ? INK_ICONS.unfull : INK_ICONS.full;
   $('#inkDone').hidden = !Ink.on;
   $('#inkLabels').hidden = S.kind !== 'tab';
-  $('#inkLabels').classList.toggle('on', !!S.fmode);
+  $('#inkLabels').classList.toggle('on', fingerTabOn());
   // in the browser's fullscreen, Esc would leave it: while labelling, a short Esc stops the label instead
   // (Chrome / Edge: hold Esc to leave fullscreen)
   const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-  if (S.fmode && fsEl) navigator.keyboard?.lock?.(['Escape']).catch(() => { }); else navigator.keyboard?.unlock?.();
+  if (S.emode && fsEl) navigator.keyboard?.lock?.(['Escape']).catch(() => { }); else navigator.keyboard?.unlock?.();
   $('#btnFull')?.classList.toggle('on', isFull());
   const pop = $('#inkPop');
   if (!pop.hidden) renderInkPop();
@@ -404,8 +403,8 @@ function buildInkBar() {
     sep(),
     b('inkFinger', 'hand', 'Finger draws: off = only a pen or the mouse draws and a finger scrolls', () => { Ink.fingerDraws = !Ink.fingerDraws; Prefs.set('inkFinger', Ink.fingerDraws); syncInkUi(); keepInkBar(); }),
     sep(),
-    // fingering labels from the side bar too (in fullscreen the top bar's Fingering button is hidden)
-    b('inkLabels', 'finger', 'Fingering: tap a note, then type a finger (G). Tap again when done.', () => { setFingerMode(!S.fmode); keepInkBar(); }),
+    // fingering labels from the side bar too (in fullscreen the top bar's Edit button is hidden)
+    b('inkLabels', 'finger', 'Fingering: tap a note, then type a finger (G). Tap again when done.', () => { setFingerMode(!fingerTabOn()); keepInkBar(); }),
     play,
     b('inkFull', 'full', 'Fullscreen', () => setFullscreen()),
     b('inkDone', 'done', 'Done drawing (D)', () => setDrawMode(false)));
@@ -430,7 +429,7 @@ function inkKey(e) {
   if (e.ctrlKey || e.altKey || e.metaKey) return false;
   if (k === 'd') { setDrawMode(!Ink.on); return true; }
   if (e.key === 'Escape' && Ink.on) { setDrawMode(false); return true; }
-  if (e.key === 'Escape' && isFull() && !S.fmode) { setFullscreen(false); return true; }
+  if (e.key === 'Escape' && isFull() && !S.emode) { setFullscreen(false); return true; }
   return false;
 }
 function toggleInkShown() {

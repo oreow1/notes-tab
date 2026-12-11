@@ -74,6 +74,9 @@ code{font-family:Consolas,monospace;font-size:.92em}
 .sheet-scroll{position:absolute;inset:0;overflow:auto;padding:12px}
 .paper{background:var(--paper);color:var(--paper-ink);border-radius:var(--radius);min-height:100%;padding:8px 4px 40px;box-shadow:0 1px 3px #0002}
 #at{position:relative}
+/* steady redraws (steady.js): the old drawing stays on top until the new one is filled in */
+.at-ghost{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:1}
+#at.at-swapping>.at-surface,#at.at-swapping>.ov{visibility:hidden}
 #at text.score-link{fill:var(--link);text-decoration:underline;cursor:pointer;pointer-events:all}
 #at text.score-link:hover{fill:var(--link);opacity:.8}
 .loading{position:absolute;top:16px;left:50%;transform:translateX(-50%);background:var(--bar);border:1px solid var(--line);padding:6px 14px;border-radius:20px;font-size:13px;box-shadow:var(--shadow)}
@@ -309,6 +312,8 @@ body.pdf-mode .sheet-scroll{padding:14px 14px 40px;overflow-y:scroll}
 .pdf-page{position:relative;margin:0 auto 16px;background:#fff;box-shadow:0 2px 10px #0006;border-radius:2px;user-select:none}
 .pdf-page canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:2px}
 .pdf-page.pcur{box-shadow:0 2px 10px #0006,-5px 0 0 var(--accent)}
+.pdf-page.loading::after{content:'Loading page…';position:absolute;left:0;right:0;top:min(30%,220px);text-align:center;font:600 14px/1 var(--font);color:#8a8f98;pointer-events:none}
+.pdf-page.loading>.pov{visibility:hidden}
 .ov.pov{pointer-events:auto;cursor:crosshair;touch-action:none}
 .pov .pbox{border-radius:3px}
 .pov .pbox.picked{outline:2px solid var(--c);outline-offset:1px}
@@ -321,6 +326,7 @@ body.pdf-mode .sheet-scroll{padding:14px 14px 40px;overflow-y:scroll}
 .pband.set.next{outline:2.5px solid #f59e0b;background:rgba(245,158,11,.12)}
 .pband.set.off{outline:1.5px dashed rgba(128,128,128,.55);background:repeating-linear-gradient(135deg,transparent 0 7px,rgba(128,128,128,.12) 7px 14px)}
 .pband .bnum{position:absolute;right:100%;top:50%;transform:translate(-5px,-50%);font:700 11px/1 var(--font);color:var(--accent-ink);background:var(--accent);border-radius:9px;padding:3px 7px;white-space:nowrap}
+.pband .btimes{position:absolute;right:4px;top:0;transform:translateY(-55%);font:600 10px/1 var(--font);color:#fff;background:#16a34a;border-radius:8px;padding:2px 6px;white-space:nowrap}
 .pband.done .bnum{background:#16a34a}
 .pband.next .bnum{background:#f59e0b}
 .pband.off .bnum{background:#8a8f98}
@@ -365,34 +371,43 @@ body.pdf-mode .sheet-scroll{padding:14px 14px 40px;overflow-y:scroll}
 body.drawing .ov .fing{pointer-events:none}
 /* the note being labelled (solid) and the one under the mouse (dashed), and a line from the note to its box */
 .ov.emode{pointer-events:auto;cursor:pointer}
-.ov .note-pal{position:absolute;z-index:6;background:var(--bar);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:5px 6px;cursor:default;user-select:none;font:13px system-ui,sans-serif}
-.note-pal .np-row{display:flex;align-items:center;gap:3px;flex-wrap:nowrap;margin:2px 0}
-.note-pal .np-k{min-width:28px;height:28px;padding:0 7px;border-radius:6px;border:1px solid var(--line);background:var(--btn);color:var(--btn-ink);font-size:14px;cursor:pointer;white-space:nowrap}
-.note-pal .np-k:hover{border-color:var(--accent)}
-.note-pal .np-k.on{background:var(--accent);border-color:var(--accent);color:#fff}
-.note-pal .np-len{font-size:16px;line-height:1;height:38px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;vertical-align:middle}
-.note-pal .np-len small{font-size:11px;color:var(--muted)}
-.note-pal .np-len.on small{color:inherit}
-.note-pal .np-del{color:#e05555}
-.note-pal .np-cap{font-size:11px;color:var(--muted);margin:0 3px}
-.note-pal .np-gap{flex:1;min-width:8px}
-.note-pal .np-hint{font-size:11px;color:var(--muted);margin:4px 3px 0;width:0;min-width:calc(100% - 6px)}
+/* The edit bar (editdock.js): docked under the sheet while editing, with tabs */
+.sheet-wrap.editing .sheet-scroll{bottom:var(--dock-h,96px)}
+.edit-dock{position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--bar);border-top:1px solid var(--line);box-shadow:0 -4px 14px #0002;padding:6px 10px 7px;user-select:none;font:13px system-ui,sans-serif;color:var(--ink)}
+.edit-dock[hidden]{display:none}
+.edit-dock .ed-tabs,.edit-dock .ed-body{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.edit-dock .ed-tabs{margin-bottom:6px}
+.edit-dock .ed-tab{height:26px;font-size:13px;background:transparent;border-color:transparent;color:var(--muted)}
+.edit-dock .ed-tab.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.edit-dock .ed-where{margin-left:10px;font-size:12px;color:var(--muted)}
+.edit-dock .ed-cur{margin-left:8px;font-size:12px;color:var(--muted)}
+.edit-dock .ed-done{background:var(--accent);border-color:var(--accent);color:#fff;padding:0 14px}
+.edit-dock .np-k{min-width:30px;height:30px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:var(--btn);color:var(--btn-ink);font-size:14px;cursor:pointer;white-space:nowrap}
+.edit-dock .np-k:hover{border-color:var(--accent)}
+.edit-dock .np-k.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.edit-dock .np-len{font-size:16px;line-height:1;height:38px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;vertical-align:middle}
+.edit-dock .np-len small{font-size:11px;color:var(--muted)}
+.edit-dock .np-len.on small{color:inherit}
+.edit-dock .np-del{color:#e05555}
+.edit-dock .np-cap{font-size:11px;color:var(--muted);margin:0 3px 0 2px}
+.edit-dock .np-gap{flex:1;min-width:8px}
+.edit-dock .np-sep{width:1px;height:22px;background:var(--line);margin:0 5px}
+.edit-dock .np-dyn{font:italic 700 14px "Times New Roman",serif;min-width:32px}
+.edit-dock .np-hint{font-size:11px;color:var(--muted);margin:5px 2px 0}
+.edit-dock .np-warn{font-size:12px;color:#e0a030;margin:4px 2px 0}
+.edit-dock select,.edit-dock input[type=text]{height:30px;background:var(--item);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:0 6px;font:inherit}
+.edit-dock input[type=text]{width:58px}
+.edit-dock label{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)}
 .ov .fing-ring.run{border-style:dotted;opacity:.7}
-.note-pal .np-dyn{font:italic 700 14px "Times New Roman",serif;min-width:30px}
-.note-pal .np-warn{font-size:12px;color:#e0a030;margin:4px 2px 1px;max-width:360px}
 .linkbtn{background:none;border:0;padding:4px 0 0;color:var(--accent);cursor:pointer;font:inherit;text-decoration:underline}
 .ov .fing-ring{position:absolute;box-sizing:border-box;border:2px solid var(--accent);border-radius:7px;pointer-events:none;z-index:3}
 .ov .fing-ring.hover{border-style:dashed;opacity:.65;z-index:2}
+.ov .jp-marks{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:2}
+.jp-marks .jp-slur,.jp-marks .jp-dot{fill:var(--notes)}
+.jp-marks .jp-bow{fill:none;stroke:var(--notes);stroke-linejoin:miter}
 .ov .fing-link{position:absolute;width:0;border-left:1.5px dashed var(--accent);pointer-events:none;z-index:3}
-/* fingering mode: how-to strip at the top of the sheet */
-.finger-bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;margin:0 0 10px;padding:6px 8px 6px 12px;border-radius:10px;
-  background:color-mix(in srgb,var(--accent) 14%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);color:var(--ink);font-size:13px;box-shadow:var(--shadow)}
-.finger-bar[hidden]{display:none}
-.finger-bar b{color:var(--accent)}
-.finger-bar kbd{font:12px Consolas,monospace;background:var(--item);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;white-space:nowrap}
-.finger-bar .btn{margin-left:auto;padding:4px 16px}
 .sel-card.mode{border-color:var(--accent)}
-.ov .fing-edit{position:absolute;transform:translateX(-50%);width:34px;min-width:30px;z-index:4;box-sizing:border-box;padding:1px 3px;border:2px solid var(--accent);border-radius:5px;background:var(--paper);color:var(--paper-ink);font:700 calc(14px * var(--ls,1) * var(--lsz,1)) var(--hand);text-align:center;outline:none;box-shadow:0 2px 8px #0003}
+.ov .fing-edit,.ov .fing-edit-g{position:absolute;transform:translateX(-50%);width:34px;min-width:30px;z-index:4;box-sizing:border-box;padding:1px 3px;border:2px solid var(--accent);border-radius:5px;background:var(--paper);color:var(--paper-ink);font:700 calc(14px * var(--ls,1) * var(--lsz,1)) var(--hand);text-align:center;outline:none;box-shadow:0 2px 8px #0003}
 .ov .fing-edit::placeholder{color:color-mix(in srgb,var(--paper-ink) 45%,transparent);font-weight:400}
 body.finger-mode .sheet-scroll{box-shadow:inset 0 0 0 2px var(--accent)}
 

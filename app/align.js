@@ -153,9 +153,42 @@ function warpPath(sc, rc, startWin) {
   return { at, diff, total, mean: total / steps, start: at[0], end: jEnd };
 }
 
+/* The tab at one steady tempo against the recording: for each start o (seconds, in the frame window win) and tempo
+   ratio k, how well the tab's notes match what is heard, over the tab's first minute. This finds where the song
+   starts even when the notes match only loosely (a cover, another mix), as long as the recording keeps about the
+   tab's tempo there; the warping walk alone can start a few tenths of a second off, or anywhere when the match is
+   loose. Returns { o, k, best, avg, clarity, clear }: clarity is how far the best stands out from the rest; a clear
+   start stands out well and matches well (a later repeat of the same part can match a backing track loosely). */
+const RIG_CLEAR = 0.75, RIG_BEST = 0.45;
+function rigidSearch(sc, rc, win) {
+  const hop = rc.hop, lim = Math.min(sc.n, Math.round(60 / hop));
+  const score = (o, k, fs) => {
+    let s = 0, c = 0; const o0 = o / hop;
+    for (let i = 0; i < lim; i += fs) {
+      if (sc.quiet[i]) continue;
+      const j = Math.round(o0 + k * i); if (j < 0 || j >= rc.n) continue;
+      c++; if (rc.quiet[j]) continue;
+      let d = 0; const a = i * 12, b = j * 12;
+      for (let q = 0; q < 12; q++) d += sc.ch[a + q] * rc.ch[b + q];
+      s += d;
+    }
+    return c > lim / (4 * fs) ? s / c : 0; // most of the tab's first minute must fit in the recording
+  };
+  const fs = Math.max(1, Math.round(0.2 / hop)), o0 = win[0] * hop, o1 = win[1] * hop;
+  let best = { o: o0, k: 1, v: -1 }, sum = 0, cnt = 0;
+  for (let k = 0.9; k <= 1.1 + 1e-9; k += 0.01)
+    for (let o = o0; o <= o1 + 1e-9; o += 0.2) { const v = score(o, k, fs); sum += v; cnt++; if (v > best.v) best = { o, k, v }; }
+  const avg = cnt ? sum / cnt : 0, c = best;
+  for (let k = c.k - 0.012; k <= c.k + 0.012 + 1e-9; k += 0.002)
+    for (let o = Math.max(o0, c.o - 0.3); o <= Math.min(o1, c.o + 0.3) + 1e-9; o += hop / 2) { const v = score(o, k, 1); if (v > best.v) best = { o, k, v }; }
+  const clarity = avg > 0 ? (best.v - avg) / avg : 0;
+  return { o: best.o, k: best.k, best: best.v, avg, clarity, clear: clarity >= RIG_CLEAR && best.v >= RIG_BEST };
+}
+
 /* Find every bar of tl in the recording by pitch. opts: after (the intro ends here, seconds), anchor (bar 1 is about
    here, seconds), fromBar + fromTime (re-sync: bar fromBar of tl is at fromTime; the bars from there on are found).
-   Returns { times (seconds, for tl's bars from fromBar on), doubt (per bar: true = not sure), mean, ratio } or null. */
+   Returns { times (seconds, for tl's bars from fromBar on), doubt (per bar: true = not sure), mean, ratio,
+   rig (the steady-tempo search, see rigidSearch) } or null. */
 function alignByPitch(data, sr, tl, dur, opts = {}) {
   const from = opts.fromBar || 0;
   const sub = tl.slice(from), base = sub[0].startMs;
@@ -172,7 +205,13 @@ function alignByPitch(data, sr, tl, dur, opts = {}) {
   else if (opts.anchor != null) win = [fr(opts.anchor - 0.4), fr(opts.anchor + 0.4)];
   else if (opts.after != null) win = [fr(opts.after - 0.5), fr(opts.after + 30)];
   else win = [0, fr(Math.max(1, dur - 0.5 * songLen))];
-  win = [Math.max(0, win[0]), Math.min(rc.n - 1, Math.max(0, win[1]))];
+  const clampWin = w => [Math.max(0, w[0]), Math.min(rc.n - 1, Math.max(0, w[1]))];
+  win = clampWin(win);
+  // where the song starts at a steady tempo: the walk starts there when it is clear (always looked at, also around
+  // a given bar 1 or re-sync point, to tell how clearly the recording's notes match the tab at all)
+  const near = opts.fromTime ?? opts.anchor;
+  const rig = rigidSearch(sc, rc, near != null ? clampWin([fr(near - 10), fr(near + 10)]) : win);
+  if (near == null && rig.clear) win = clampWin([fr(rig.o - 0.4), fr(rig.o + 0.4)]);
   const p = warpPath(sc, rc, win); if (!p) return null;
   // each bar's start: where its first frame is heard (between frames: in proportion)
   const heard = x => { const i = Math.min(sc.n - 1, Math.max(0, Math.floor(x))), k = Math.min(sc.n - 1, i + 1), f = x - i; return (p.at[i] * (1 - f) + p.at[k] * f) * hop; };
@@ -186,5 +225,5 @@ function alignByPitch(data, sr, tl, dur, opts = {}) {
   const sorted = [...per].sort((a, b) => a - b), med = sorted[sorted.length >> 1];
   const mad = [...per].map(v => Math.abs(v - med)).sort((a, b) => a - b)[per.length >> 1] || 0.02;
   const doubt = per.map((v, k) => v > Math.max(0.3, med + 3 * mad) || (k > 0 && times[k] - times[k - 1] < 0.12));
-  return { times, doubt, mean: p.mean, ratio: (p.end - p.start) * hop / Math.max(0.5, songLen), rc, hop, per };
+  return { times, doubt, mean: p.mean, ratio: (p.end - p.start) * hop / Math.max(0.5, songLen), rc, sc, hop, per, rig };
 }

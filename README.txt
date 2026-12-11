@@ -147,9 +147,11 @@ PDF SCORES (e.g. erhu jianpu)
   Sound (bottom right) -> "+ Add recording..." adds an MP3; the waveform appears at the bottom:
     click it to jump, drag on it to loop that part. Speed slows the recording without changing pitch.
   "Follow..." (in the Sound menu) sets up follow-along: press Play and tap T as each line starts (Line by line),
-    or only when each page starts (Page turns). Click a dashed line box to skip it, drag across
-    a missed line to add it. Then the current line is highlighted and the page scrolls by itself,
-    and clicking a line jumps there. Select lines and press Loop to loop just those.
+    or only when each page starts (Page turns). When the music goes back to an earlier line or page
+    (a repeat or D.S.), click it on the page as it starts, then carry on with T. While paused, click a
+    dashed line box to skip it, drag across a missed line to add it. Once it's set up, the current line
+    is highlighted, the page scrolls by itself, and clicking a line jumps there. Select lines and
+    press Loop to loop just those.
   Sound -> "Click" (instead of Recording) practises with metronome clicks only. The tempo button (e.g. ♩=72)
     sets tempo, beats per bar and tap tempo; Count-in gives one bar of clicks first.
   Arrow keys go back/forward 5 seconds. Click the title at the top to rename the score.

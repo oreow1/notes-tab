@@ -10,7 +10,7 @@ const Pdf = (() => {
     clock: null, clockPos: 0,           // click-only practice clock (seconds)
     sel: null,                          // {page,x,y,w,h} (fractions of the page) or {box:id}
     dragging: false, setup: null,
-    curLine: null, curPage: -1, band: null, origMetro: '', origHint: '',
+    curLine: null, curTap: null, curPage: -1, band: null, origMetro: '', origHint: '',
   };
   const on = () => S.kind === 'pdf';
   const rec = () => S.song;
@@ -63,7 +63,7 @@ const Pdf = (() => {
         id, kind: 'pdf', fileName: file.name, file: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
         title: file.name.replace(/\.pdf$/i, ''), artist: '', pages: doc.numPages,
         added: Date.now(), opened: Date.now(), modified: Date.now(),
-        notes: [], boxes: [], sections: [], follow: { mode: 'lines', lines: null, pageT: [] },
+        notes: [], boxes: [], sections: [], follow: { mode: 'lines', lines: null, taps: [], pageTaps: [] },
         prefs: prefsOf(), audioName: null,
       };
       await DB.putSong(r).catch(e => toast('Could not save to library: ' + e.message, true));
@@ -82,11 +82,21 @@ const Pdf = (() => {
     }
     teardown();
     r.notes ??= []; r.boxes ??= []; r.sections ??= [];
-    r.follow ??= { mode: 'lines', lines: null, pageT: [] }; r.follow.pageT ??= [];
+    r.follow ??= { mode: 'lines', lines: null };
+    // Line and page times used to be one per line (l.t) and one per page (pageT); now they're lists of taps, so
+    // a line or page played again (a repeat, D.S.) can be tapped again.
+    if (!r.follow.taps) {
+      r.follow.taps = (r.follow.lines || []).filter(l => l.t != null).map(l => ({ id: l.id, t: l.t }));
+      for (const l of r.follow.lines || []) delete l.t;
+    }
+    if (!r.follow.pageTaps) {
+      r.follow.pageTaps = (r.follow.pageT || []).map((t, page) => t != null ? { page, t } : null).filter(Boolean);
+      delete r.follow.pageT;
+    }
     r.prefs = prefsOf(r.prefs);
     r.opened = Date.now(); r.pages = doc.numPages;
     S.kind = 'pdf'; S.song = r; S.score = null; S.sel = null; S.playing = false;
-    P.doc = doc; P.sel = null; P.curLine = null; P.curPage = -1; P.clockPos = 0;
+    P.doc = doc; P.sel = null; P.curLine = P.curTap = null; P.curPage = -1; P.clockPos = 0;
     Prefs.set('lastSong', r.id); saveSong();
 
     document.body.classList.add('pdf-mode');
@@ -133,7 +143,8 @@ const Pdf = (() => {
   /* ---------------------------------------------------------------- */
   /* Pages: stacked, fit to width, drawn when near the screen          */
   /* ---------------------------------------------------------------- */
-  const pageWidth = () => Math.round(Math.max(240, $('#sheetScroll').clientWidth - 28) * Prefs.get('pdfZoom', 100) / 100);
+  // during Follow setup, leave room at the left for the line numbers
+  const pageWidth = () => Math.round(Math.max(240, $('#sheetScroll').clientWidth - 28 - (P.setup && rec()?.follow.mode !== 'pages' ? 84 : 0)) * Prefs.get('pdfZoom', 100) / 100);
   async function buildPages() {
     const view = $('#pdfView'); view.innerHTML = '';
     P.pages = [];
@@ -141,7 +152,7 @@ const Pdf = (() => {
       const page = await P.doc.getPage(i + 1);
       const vp = page.getViewport({ scale: 1 });
       const cv = h('canvas'), ov = h('div', { class: 'ov pov' });
-      const el = h('div', { class: 'pdf-page' }, cv, ov);
+      const el = h('div', { class: 'pdf-page loading' }, cv, ov);
       view.append(el);
       const pg = { i, page, w: vp.width, h: vp.height, el, cv, ov, rendered: 0, task: null, visible: false };
       ov.addEventListener('pointerdown', e => onDown(pg, e));
@@ -153,7 +164,7 @@ const Pdf = (() => {
         const pg = P.pages.find(p => p.el === e.target); if (!pg) continue;
         pg.visible = e.isIntersecting;
         if (pg.visible) renderPage(pg);
-        else if (pg.rendered) { pg.task?.cancel(); pg.cv.width = pg.cv.height = 0; pg.rendered = 0; } // free memory far off screen
+        else if (pg.rendered) { pg.task?.cancel(); pg.cv.width = pg.cv.height = 0; pg.rendered = 0; pg.el.classList.add('loading'); } // free memory far off screen
       }
     }, { root: $('#sheetScroll'), rootMargin: '1500px 0px' });
     P.pages.forEach(pg => P.io.observe(pg.el));
@@ -193,6 +204,7 @@ const Pdf = (() => {
     if (pg.task !== task) return;
     pg.task = null;
     pg.cv.replaceWith(cv); pg.cv = cv; // swap in the finished drawing, so nothing flashes
+    pg.el.classList.remove('loading');
   }
   function setZoom(z) {
     z = clamp(Math.round(z / 10) * 10, 50, 200); Prefs.set('pdfZoom', z);
@@ -237,8 +249,7 @@ const Pdf = (() => {
   }
   async function recordingAdded() {
     const r = rec();
-    for (const l of r.follow.lines || []) l.t = null;
-    r.follow.pageT = []; r.prefs.loopRange = null; r.prefs.loop = false;
+    r.follow.taps = []; r.follow.pageTaps = []; r.prefs.loopRange = null; r.prefs.loop = false;
     saveSong();
     await loadAudio();
     setSource('audio');
@@ -251,8 +262,7 @@ const Pdf = (() => {
     pause();
     await DB.delAudio(r.id).catch(() => { });
     r.audioName = null; r.prefs.source = 'click'; r.prefs.loop = false; r.prefs.loopRange = null;
-    for (const l of r.follow.lines || []) l.t = null;
-    r.follow.pageT = [];
+    r.follow.taps = []; r.follow.pageTaps = [];
     saveSong(); releaseAudio(); setBand(null);
     syncUi(); draw(); renderPanel(); refreshLibraryList(); tick();
   }
@@ -338,6 +348,7 @@ const Pdf = (() => {
     if (!usingAudio()) return;
     P.audio.currentTime = clamp(t, 0, duration() || t);
     tick();
+    if (P.setup) { updateSetupBar(); draw(); } // the next line to tap depends on where the recording is
   }
   function applySpeed() {
     const p = rec()?.prefs; if (!p || !P.audio) return;
@@ -482,7 +493,7 @@ const Pdf = (() => {
     } else { g.fillStyle = css('--line'); g.fillRect(0, hh / 2 - 1, w, 2); }
     for (const s of rec().sections) if (s.start != null) { g.fillStyle = s.color; g.fillRect(s.start / d * w, hh - 4, Math.max(2, (s.end - s.start) / d * w), 3); }
     g.fillStyle = 'rgba(59,130,246,.7)';
-    for (const l of timedLines()) g.fillRect(l.t / d * w, 0, 1, 5);
+    for (const tp of timedTaps()) g.fillRect(tp.t / d * w, 0, 1, 5);
     g.fillStyle = '#ef4444'; g.fillRect(t / d * w - 1, 0, 2, hh);
   }
   function wireWave() {
@@ -519,15 +530,25 @@ const Pdf = (() => {
   /* ---------------------------------------------------------------- */
   const lines = () => rec()?.follow.lines || [];
   const ordered = () => lines().filter(l => !l.off).sort((a, b) => a.page - b.page || a.y0 - b.y0);
-  const timedLines = () => lines().filter(l => !l.off && l.t != null).sort((a, b) => a.t - b.t);
-  function lineAtTime(t) { let best = null; for (const l of timedLines()) { if (l.t <= t + 0.05) best = l; else break; } return best; }
-  function pageAtTime(t) { const pt = rec().follow.pageT || []; let k = -1; pt.forEach((x, i) => { if (x != null && x <= t + 0.05 && (k < 0 || x >= pt[k])) k = i; }); return k; }
+  const lineById = id => lines().find(l => l.id === id) || null;
+  // Every tap of a line in use, in time order: {id (the line's), t}. A line played more than once (a repeat,
+  // D.S.) has a tap for each time round.
+  const timedTaps = () => {
+    const use = new Set(lines().filter(l => !l.off).map(l => l.id));
+    return (rec()?.follow.taps || []).filter(tp => use.has(tp.id)).sort((a, b) => a.t - b.t);
+  };
+  const tapsOf = l => timedTaps().filter(tp => tp.id === l.id);
+  function tapAtTime(t) { let best = null; for (const tp of timedTaps()) { if (tp.t <= t + 0.05) best = tp; else break; } return best; }
+  function lineAtTime(t) { const tp = tapAtTime(t); return tp ? lineById(tp.id) : null; }
+  // Page-turn mode: every tap of a page, in time order: {page, t}
+  const timedPageTaps = () => (rec()?.follow.pageTaps || []).filter(tp => tp.page < P.pages.length).sort((a, b) => a.t - b.t);
+  function pageAtTime(t) { let k = -1; for (const tp of timedPageTaps()) { if (tp.t <= t + 0.05) k = tp.page; else break; } return k; }
   function lineAt(page, fy) { return lines().find(l => !l.off && l.page === page && fy >= l.y0 - 0.006 && fy <= l.y1 + 0.006) || null; }
 
   function followAt(t) {
     const f = rec().follow, follow = Prefs.get('follow', true) && P.playing && !P.setup;
     if (f.mode === 'pages') {
-      if (P.curLine) { P.curLine = null; setBand(null); }
+      if (P.curLine) { P.curLine = P.curTap = null; setBand(null); }
       const k = pageAtTime(t);
       if (k !== P.curPage) {
         P.curPage = k;
@@ -536,9 +557,9 @@ const Pdf = (() => {
       }
     } else {
       if (P.curPage >= 0) { P.curPage = -1; P.pages.forEach(pg => pg.el.classList.remove('pcur')); }
-      const ln = lineAtTime(t);
-      if (ln !== P.curLine) {
-        P.curLine = ln; setBand(ln);
+      const tp = tapAtTime(t), ln = tp ? lineById(tp.id) : null;
+      if (tp !== P.curTap) {
+        P.curTap = tp; P.curLine = ln; setBand(ln);
         if (ln && follow) {
           const sc = $('#sheetScroll'), pg = P.pages[ln.page];
           const y = pageTop(pg) + ln.y0 * pg.el.offsetHeight - sc.scrollTop;
@@ -567,10 +588,34 @@ const Pdf = (() => {
     const { data, width: w, height: hh } = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height);
     const mx0 = Math.floor(w * 0.04), mx1 = Math.ceil(w * 0.96);
     const ink = new Uint16Array(hh), lo = new Int32Array(hh).fill(w), hi = new Int32Array(hh).fill(-1);
+    const dark = new Uint8Array(w * hh);
     for (let y = 0; y < hh; y++) {
       let n = 0, a = w, b = -1;
-      for (let x = mx0; x < mx1; x++) { const k = (y * w + x) * 4; if (data[k] * 0.3 + data[k + 1] * 0.59 + data[k + 2] * 0.11 < 140) { n++; if (x < a) a = x; b = x; } }
+      for (let x = 0; x < w; x++) {
+        const k = (y * w + x) * 4; if (data[k] * 0.3 + data[k + 1] * 0.59 + data[k + 2] * 0.11 >= 140) continue;
+        dark[y * w + x] = 1;
+        if (x >= mx0 && x < mx1) { n++; if (x < a) a = x; b = x; } // ink is counted inside the margins only
+      }
       ink[y] = n; lo[y] = a; hi[y] = b;
+    }
+    // Barlines (and stems): thin upright strokes taller than a digit or a letter. Music rows have them; titles,
+    // key and tempo rows, composer lines and page numbers don't. Look a little above and below the row, since a
+    // barline's ends carry too little ink to count as part of it.
+    const minRun = Math.round(hh * 0.022), padY = Math.round(hh * 0.015), maxBarW = Math.max(3, Math.round(w * 0.012));
+    function barCount(g) {
+      const ya = Math.max(0, g.y0 - padY), yb = Math.min(hh - 1, g.y1 + padY);
+      let count = 0, runW = 0;
+      for (let x = mx0; x <= mx1; x++) {
+        let hit = false;
+        if (x < mx1) for (let y = ya, start = -1; y <= yb + 1; y++) {
+          if (y <= yb && dark[y * w + x]) { if (start < 0) start = y; continue; }
+          if (start >= 0 && y - start >= minRun && y - 1 >= g.y0 && start <= g.y1) { hit = true; break; }
+          start = -1;
+        }
+        if (hit) runW++;
+        else { if (runW && runW <= maxBarW) count++; runW = 0; }
+      }
+      return count;
     }
     const sorted = [...ink].sort((a, b) => a - b), median = sorted[sorted.length >> 1];
     const thr = Math.max(2, (mx1 - mx0) * 0.004, median * 2); // scans with a grey background need a higher bar
@@ -598,14 +643,82 @@ const Pdf = (() => {
       }
     }
     const pad = 0.004, wide = g => (g.x1 - g.x0) / (mx1 - mx0) >= 0.45;
+    const staves = findStaves(dark, w, hh);
+    if (staves.length) return staffLines(pg, groups, staves, dark, w, hh);
     const hs = groups.filter(wide).map(g => g.y1 - g.y0).sort((a, b) => a - b), medH = hs[hs.length >> 1] || 0;
+    groups.forEach(g => { g.bars = barCount(g); });
+    // Trust the barlines when most wide rows have them; otherwise (a faint scan, say) fall back to shape alone.
+    const wideRows = groups.filter(wide), byBars = wideRows.length > 0 && wideRows.filter(g => g.bars > 0).length >= wideRows.length * 0.5;
     return groups.map(g => ({
-      id: uid(), page: pg.i, t: null,
+      id: uid(), page: pg.i,
       y0: Math.max(0, g.y0 / hh - pad), y1: Math.min(1, g.y1 / hh + pad),
       x0: Math.max(0, g.x0 / w - 0.012), x1: Math.min(1, g.x1 / w + 0.012),
-      // skipped at first: narrow text (a title, a page number) and thin rows (key and tempo, composer)
-      off: !wide(g) || (g.y1 - g.y0) < medH * 0.55,
+      // skipped at first: rows with no barlines (title, key and tempo, composer, page number); without barlines
+      // to go by, narrow text and thin rows
+      off: byBars ? g.bars === 0 : !wide(g) || (g.y1 - g.y0) < medH * 0.55,
     }));
+  }
+  /* Staff notation (and tab): find the staves, 4 to 6 evenly spaced long lines that start and end together, from
+     rows with a dark run across an eighth of the page or more (a short last system can be that short). */
+  function findStaves(dark, w, hh) {
+    const L = [];
+    for (let y = 0; y < hh; y++) {
+      let best = 0, run = 0, rs = 0, bx0 = 0, bx1 = 0;
+      for (let x = 0, o = y * w; x < w; x++) {
+        if (dark[o + x]) { if (!run) rs = x; run++; if (run > best) { best = run; bx0 = rs; bx1 = x; } } else run = 0;
+      }
+      if (best < w * 0.12) continue;
+      const prev = L[L.length - 1]; // a line drawn 2 or 3 pixels thick is one line
+      if (prev && y - prev.yb <= 1) { prev.yb = y; prev.x0 = Math.min(prev.x0, bx0); prev.x1 = Math.max(prev.x1, bx1); }
+      else L.push({ ya: y, yb: y, x0: bx0, x1: bx1 });
+    }
+    L.forEach(l => { l.y = (l.ya + l.yb) / 2; });
+    const out = [];
+    for (let i = 0; i < L.length - 3;) {
+      const s = L[i + 1].y - L[i].y;
+      const same = (a, b) => Math.abs((L[b].y - L[a].y) - s) <= Math.max(1.5, s * 0.2) && Math.abs(L[b].x0 - L[i].x0) <= w * 0.03 && Math.abs(L[b].x1 - L[i].x1) <= w * 0.03;
+      if (s < hh * 0.003 || s > hh * 0.02 || !same(i, i + 1)) { i++; continue; }
+      let j = i + 1; while (j + 1 < L.length && same(j, j + 1)) j++;
+      const n = j - i + 1;
+      if (n >= 4 && n <= 6) {
+        out.push({ top: L[i].ya, bot: L[j].yb, s, x0: Math.min(...L.slice(i, j + 1).map(l => l.x0)), x1: Math.max(...L.slice(i, j + 1).map(l => l.x1)) });
+        i = j + 1;
+      } else i++;
+    }
+    return out;
+  }
+  /* One line per system: staves joined by an upright stroke (the line at the start of the system, the brace or
+     a barline through both) belong together, like the two staves of a piano part. Each system takes its staves
+     and room for notes on ledger lines, no more, so a footer or text block right below is left out. Text that
+     isn't in a system (title, composer, page number, footer) is listed but skipped. */
+  function staffLines(pg, groups, staves, dark, w, hh) {
+    const joined = (a, b) => {
+      for (let x = Math.max(0, Math.max(a.x0, b.x0) - 3); x <= Math.min(w - 2, Math.min(a.x1, b.x1) + 3); x++) {
+        let y = a.bot + 1;
+        while (y < b.top && (dark[y * w + x] || dark[y * w + x + 1])) y++;
+        if (y >= b.top) return true;
+      }
+      return false;
+    };
+    const systems = [];
+    for (const st of staves) {
+      const sys = systems[systems.length - 1];
+      if (sys && joined(sys[sys.length - 1], st)) sys.push(st); else systems.push([st]);
+    }
+    const boxes = systems.map((sys, k) => {
+      const first = sys[0], lastSt = sys[sys.length - 1], s = Math.max(...sys.map(st => st.s));
+      let y0 = first.top - 3 * s, y1 = lastSt.bot + 3 * s;
+      const prev = systems[k - 1], next = systems[k + 1];
+      if (prev) y0 = Math.max(y0, (prev[prev.length - 1].bot + first.top) / 2); // never into the next system's room
+      if (next) y1 = Math.min(y1, (lastSt.bot + next[0].top) / 2);
+      return { y0: Math.max(0, y0), y1: Math.min(hh - 1, y1), x0: Math.min(...sys.map(st => st.x0)) - w * 0.015, x1: Math.max(...sys.map(st => st.x1)) };
+    });
+    const out = boxes.map(b => ({ id: uid(), page: pg.i, y0: b.y0 / hh, y1: b.y1 / hh, x0: Math.max(0, b.x0 / w), x1: Math.min(1, b.x1 / w + 0.006), off: false }));
+    for (const g of groups) {
+      if (boxes.some(b => g.y0 < b.y1 && g.y1 > b.y0)) continue; // part of a system (or text touching one)
+      out.push({ id: uid(), page: pg.i, y0: Math.max(0, g.y0 / hh - 0.004), y1: Math.min(1, g.y1 / hh + 0.004), x0: Math.max(0, g.x0 / w - 0.012), x1: Math.min(1, g.x1 / w + 0.012), off: true });
+    }
+    return out.sort((a, b) => a.y0 - b.y0);
   }
   async function detectAll() {
     const out = [];
@@ -625,7 +738,7 @@ const Pdf = (() => {
     if (!usingAudio()) setSource('audio');
     P.setup = {};
     clearSelection();
-    showSetupBar(); draw();
+    showSetupBar(); layout();
   }
   function closeSetup(silent = false) {
     if (!P.setup) return;
@@ -633,10 +746,13 @@ const Pdf = (() => {
     $('#pdfSetup').hidden = true; $('#pdfSetup').innerHTML = '';
     $('#sheetScroll').style.top = '';
     if (!on()) return;
-    draw(); tick(); renderPanel();
+    if (silent) draw(); else layout(); // layout gives the page back the room the line numbers had
+    tick(); renderPanel();
     if (!silent) {
-      const f = rec().follow, n = f.mode === 'pages' ? (f.pageT || []).filter(x => x != null).length : timedLines().length;
-      toast(n ? `The sheet now follows the recording (${n} ${f.mode === 'pages' ? 'page' : 'line'}${n === 1 ? '' : 's'} tapped)` : 'No taps yet: the sheet won’t follow the recording');
+      const pages = rec().follow.mode === 'pages', taps = pages ? timedPageTaps() : timedTaps();
+      const n = new Set(taps.map(tp => pages ? tp.page : tp.id)).size, again = taps.length - n, unit = pages ? 'page' : 'line';
+      toast(!n ? 'No taps yet: the sheet won’t follow the recording'
+        : `The sheet now follows the recording (${again ? `${taps.length} taps on ${n} ${unit}s, ${again} repeat${again === 1 ? '' : 's'}` : `${n} ${unit}${n === 1 ? '' : 's'} tapped`})`);
     }
   }
   function showSetupBar() {
@@ -645,7 +761,7 @@ const Pdf = (() => {
     const seg = h('div', { class: 'seg' },
       h('button', { 'data-m': 'lines', title: 'Tap at the start of every line: the current line is highlighted and the page scrolls with it' }, 'Line by line'),
       h('button', { 'data-m': 'pages', title: 'Tap only when each page starts: the page turns by itself' }, 'Page turns'));
-    seg.querySelectorAll('button').forEach(b => b.onclick = () => { f.mode = b.dataset.m; saveSong(); P.curLine = null; P.curPage = -1; setBand(null); updateSetupBar(); draw(); tick(); });
+    seg.querySelectorAll('button').forEach(b => b.onclick = () => { f.mode = b.dataset.m; saveSong(); P.curLine = P.curTap = null; P.curPage = -1; layout(); setBand(null); updateSetupBar(); draw(); tick(); });
     st.seg = seg;
     st.play = h('button', { class: 'btn primary', onclick: playPause, title: 'Space' }, P.playing ? '❚❚ Pause' : '▶ Play');
     st.time = h('span', { class: 'time' }, '0:00.00');
@@ -666,57 +782,86 @@ const Pdf = (() => {
       h('div', { class: 'ps-hint' }, h('b', { class: 'ps-title' }, 'Follow along · '), st.info, ' ', st.hint));
     updateSetupBar();
   }
-  function setupTargets() {
-    const f = rec().follow;
-    if (f.mode === 'pages') { f.pageT ??= []; return P.pages.map(pg => ({ page: pg.i, get t() { return f.pageT[pg.i] ?? null; }, set t(v) { f.pageT[pg.i] = v; } })); }
-    return ordered();
-  }
-  function nextTarget() {
-    const T = setupTargets();
-    let last = -1; T.forEach((x, i) => { if (x.t != null) last = i; });
-    return { T, next: T[last + 1] || null, idx: last + 1 };
+  /* What the next T tap goes to: the line (or page) after the one tapped last before `now`, so after a rewind it
+     shows what a tap will do, and after a jump back (a click on a line or page) it carries on from there. The
+     default looks a little ahead of the recording, so a tap just made counts. */
+  function nextTarget(now = (P.audio ? P.audio.currentTime : 0) + 0.5) {
+    const pages = rec().follow.mode === 'pages';
+    const T = pages ? P.pages.map(pg => ({ page: pg.i })) : ordered();
+    const before = (pages ? timedPageTaps() : timedTaps()).filter(tp => tp.t < now - 0.3), last = before[before.length - 1];
+    const k = !last ? -1 : pages ? last.page : T.findIndex(l => l.id === last.id);
+    return { T, next: T[k + 1] || null, idx: k + 1 };
   }
   function updateSetupBar() {
     const st = P.setup; if (!st) return;
     const f = rec().follow, pages = f.mode === 'pages';
     st.seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.m === f.mode));
     const { T, next, idx } = nextTarget();
-    const done = T.filter(x => x.t != null).length;
+    const taps = pages ? timedPageTaps() : timedTaps();
+    const done = T.filter(x => taps.some(tp => pages ? tp.page === x.page : tp.id === x.id)).length;
+    const again = taps.length - done; // taps on lines played a second (third...) time
     st.tap.innerHTML = '';
     st.tap.append('TAP', h('small', {}, 'T key'));
     st.info.textContent = !T.length ? (pages ? '' : 'No lines found: drag across each line on the page to add it')
-      : next ? `Next: ${pages ? `page ${next.page + 1}` : `line ${idx + 1} (page ${next.page + 1})`} · ${done} of ${T.length} tapped`
-        : `All ${T.length} ${pages ? 'pages' : 'lines'} tapped`;
+      : (next ? `Next: ${pages ? `page ${next.page + 1}` : `line ${idx + 1} (page ${next.page + 1})`} · ${done} of ${T.length} tapped`
+        : `All ${T.length} ${pages ? 'pages' : 'lines'} tapped`) + (again > 0 ? ` · ${again} repeat${again === 1 ? '' : 's'}` : '');
     st.hint.textContent = pages
-      ? 'Press Play, then tap T when each page starts (page 1 too, at its first note). Rewind and tap again to redo from that point.'
-      : 'Press Play, then tap T right as each line starts. Dashed boxes are the lines found on the pages: click one to skip it (grey), click again to use it. Missed a line? Drag across it on the page to add it. Rewind and tap again to redo from that point.';
+      ? 'Press Play, then tap T when each page starts (page 1 too, at its first note). When the music goes back to an earlier page (a repeat or D.S.), click that page instead, then carry on with T. Rewind and tap again to redo from that point.'
+      : 'Press Play, then tap T right as each line starts. When the music goes back to an earlier line (a repeat or D.S.), click that line on the page instead, then carry on with T. While paused, click a dashed line to skip it (grey) or use it again; drag across a missed line to add it. Rewind and tap again to redo from that point.';
     $('#sheetScroll').style.top = $('#pdfSetup').offsetHeight + 'px';
   }
-  function tapSetup() {
-    if (!P.setup) return;
-    if (!P.playing || !usingAudio()) { toast('Press Play first, then tap along.'); return; }
-    const now = P.audio.currentTime;
-    const all = setupTargets();
-    // rewound? a new tap replaces every tap at or after this point
-    let dropped = 0;
-    for (const x of all) if (x.t != null && x.t >= now - 0.3) { x.t = null; dropped++; }
-    const { next, T } = nextTarget();
-    if (!next) { toast(`All ${rec().follow.mode === 'pages' ? 'pages' : 'lines'} are tapped`); return; }
-    next.t = now;
+  // rewound? a new tap replaces every tap at or after this point
+  function dropTapsFrom(now) {
+    const f = rec().follow;
+    const key = f.mode === 'pages' ? 'pageTaps' : 'taps', before = f[key].length;
+    f[key] = f[key].filter(tp => tp.t < now - 0.3);
+    return before - f[key].length;
+  }
+  function tapped(dropped, line) {
     if (dropped) toast(`Re-tapping from here: replaced ${dropped} later tap${dropped === 1 ? '' : 's'}`);
     P.setup.tap.classList.add('flash'); setTimeout(() => P.setup?.tap.classList.remove('flash'), 90);
     saveSong(); updateSetupBar(); draw();
     // keep the next one in view
-    const after = T[T.indexOf(next) + 1];
-    if (after && rec().follow.mode !== 'pages') scrollToFrac(after.page, after.y0, 0.35);
-    else if (rec().follow.mode === 'pages') scrollToFrac(next.page, 0, 0);
+    if (rec().follow.mode === 'pages') { if (line) scrollToFrac(line.page, 0, 0); return; }
+    const { next } = nextTarget(P.audio.currentTime + 1);
+    if (next) scrollToFrac(next.page, next.y0, 0.35);
+  }
+  function tapSetup() {
+    if (!P.setup) return;
+    if (!P.playing || !usingAudio()) { toast('Press Play first, then tap along.'); return; }
+    const now = P.audio.currentTime, pages = rec().follow.mode === 'pages';
+    const dropped = dropTapsFrom(now);
+    const { next } = nextTarget(now + 1);
+    if (!next) {
+      toast(pages ? 'All pages are tapped' : 'That was the last line. If the music goes back to an earlier line, click that line on the page.');
+      if (dropped) { saveSong(); updateSetupBar(); draw(); }
+      return;
+    }
+    if (pages) rec().follow.pageTaps.push({ page: next.page, t: now }); else rec().follow.taps.push({ id: next.id, t: now });
+    tapped(dropped, next);
+  }
+  /* A click on a line (or, turning pages, a page) while the recording plays: the music is there now (it went
+     back for a repeat, or jumped ahead), so tap it, and later T taps carry on from it. */
+  function tapLine(l) {
+    const now = P.audio.currentTime;
+    const dropped = dropTapsFrom(now);
+    rec().follow.taps.push({ id: l.id, t: now });
+    tapped(dropped, l);
+  }
+  function tapPage(page) {
+    const now = P.audio.currentTime;
+    const dropped = dropTapsFrom(now);
+    rec().follow.pageTaps.push({ page, t: now });
+    tapped(dropped, { page });
   }
   function undoTap() {
-    const T = setupTargets().filter(x => x.t != null).sort((a, b) => a.t - b.t);
-    if (T.length) { T[T.length - 1].t = null; saveSong(); updateSetupBar(); draw(); }
+    const f = rec().follow;
+    const pages = f.mode === 'pages', last = (pages ? timedPageTaps() : timedTaps()).pop(); if (!last) return;
+    if (pages) f.pageTaps = f.pageTaps.filter(tp => tp !== last); else f.taps = f.taps.filter(tp => tp !== last);
+    saveSong(); updateSetupBar(); draw();
   }
   function startOver() {
-    for (const x of setupTargets()) x.t = null;
+    if (rec().follow.mode === 'pages') rec().follow.pageTaps = []; else rec().follow.taps = [];
     if (P.audio) P.audio.currentTime = 0;
     saveSong(); updateSetupBar(); draw(); tick();
   }
@@ -775,11 +920,11 @@ const Pdf = (() => {
   function drawSetup() {
     const f = rec().follow;
     if (f.mode === 'pages') {
-      const { next } = nextTarget();
+      const { next } = nextTarget(), taps = timedPageTaps();
       for (const pg of P.pages) {
-        const t = f.pageT?.[pg.i];
-        pg.ov.append(h('div', { class: 'pgtag' + (t != null ? ' done' : '') + (next && next.page === pg.i ? ' next' : '') },
-          `Page ${pg.i + 1}${t != null ? ' · ' + fmtTimeFine(t) : next && next.page === pg.i ? ' · tap when it starts' : ''}`));
+        const ts = taps.filter(tp => tp.page === pg.i), isNext = next && next.page === pg.i;
+        pg.ov.append(h('div', { class: 'pgtag' + (ts.length ? ' done' : '') + (isNext ? ' next' : '') },
+          `Page ${pg.i + 1}${ts.length ? ' · ' + ts.map(tp => fmtTimeFine(tp.t)).join(' · ') : isNext ? ' · tap when it starts' : ''}`));
       }
       return;
     }
@@ -787,9 +932,11 @@ const Pdf = (() => {
     for (const l of lines()) {
       const pg = P.pages[l.page]; if (!pg) continue;
       const k = ord.indexOf(l);
-      const cls = 'pband set' + (l.off ? ' off' : '') + (l.t != null ? ' done' : '') + (l === next ? ' next' : '');
-      const label = l.off ? 'skip' : `${k + 1}${l.t != null ? ' · ' + fmtTimeFine(l.t) : ''}`;
-      pg.ov.append(place(h('div', { class: cls }, h('span', { class: 'bnum' }, label)), l.x0, l.y0, l.x1 - l.x0, l.y1 - l.y0));
+      const ts = l.off ? [] : tapsOf(l);
+      const cls = 'pband set' + (l.off ? ' off' : '') + (ts.length ? ' done' : '') + (l === next ? ' next' : '');
+      const band = h('div', { class: cls }, h('span', { class: 'bnum' }, l.off ? 'skip' : String(k + 1)));
+      if (ts.length) band.append(h('span', { class: 'btimes', title: ts.length > 1 ? `Played ${ts.length} times` : '' }, ts.map(tp => fmtTimeFine(tp.t)).join(' · ')));
+      pg.ov.append(place(band, l.x0, l.y0, l.x1 - l.x0, l.y1 - l.y0));
     }
   }
   function toolbar(pg, r, isBox) {
@@ -860,17 +1007,20 @@ const Pdf = (() => {
     const r = rec();
     const box = [...r.boxes].reverse().find(b => b.page === pg.i && fx >= b.x && fx <= b.x + b.w && fy >= b.y && fy <= b.y + b.h);
     if (box) { P.sel = { box: box.id }; draw(); renderSelection(); return; }
-    const had = !!P.sel; P.sel = null;
+    P.sel = null;
+    // a tapped line jumps there; in page-turn mode a page click doesn't jump, to keep scrolling free
     const ln = lineAt(pg.i, fy);
-    if (ln && ln.t != null && usingAudio()) { seekTo(ln.t); P.curLine = null; tick(); }
-    else if (r.follow.mode === 'pages' && usingAudio() && r.follow.pageT?.[pg.i] != null && !had) { /* page mode: clicking a page doesn't jump, to keep scrolling free */ }
+    const tp = ln && usingAudio() ? tapToJump(ln) : null;
+    if (tp) { seekTo(tp.t); P.curLine = P.curTap = null; tick(); }
     draw(); renderSelection(); syncUi();
   }
   function setupClick(pg, fx, fy) {
-    if (rec().follow.mode === 'pages') return;
+    if (rec().follow.mode === 'pages') { if (P.playing && usingAudio()) tapPage(pg.i); return; }
     const l = lines().find(x => x.page === pg.i && fy >= x.y0 && fy <= x.y1 && fx >= x.x0 - 0.06 && fx <= x.x1 + 0.06);
     if (!l) return;
-    l.off = !l.off; if (l.off) l.t = null;
+    if (P.playing && usingAudio() && !l.off) { tapLine(l); return; }
+    l.off = !l.off;
+    if (l.off) rec().follow.taps = rec().follow.taps.filter(tp => tp.id !== l.id);
     saveSong(); updateSetupBar(); draw();
   }
   function setupAddLine(pg, rect, pxH) {
@@ -878,7 +1028,8 @@ const Pdf = (() => {
     const L = rec().follow.lines;
     // drop any lines this new one covers
     for (let k = L.length - 1; k >= 0; k--) { const l = L[k]; if (l.page === pg.i && l.y0 >= rect.y - 0.004 && l.y1 <= rect.y + rect.h + 0.004) L.splice(k, 1); }
-    L.push({ id: uid(), page: pg.i, y0: rect.y, y1: rect.y + rect.h, x0: Math.min(rect.x, 0.06), x1: Math.max(rect.x + rect.w, 0.94), off: false, t: null });
+    const f = rec().follow; f.taps = f.taps.filter(tp => L.some(l => l.id === tp.id));
+    L.push({ id: uid(), page: pg.i, y0: rect.y, y1: rect.y + rect.h, x0: Math.min(rect.x, 0.06), x1: Math.max(rect.x + rect.w, 0.94), off: false });
     L.sort((a, b) => a.page - b.page || a.y0 - b.y0);
     saveSong(); updateSetupBar(); draw();
   }
@@ -886,15 +1037,30 @@ const Pdf = (() => {
   /* ---------------------------------------------------------------- */
   /* Annotations                                                       */
   /* ---------------------------------------------------------------- */
-  /* Time range covered by the tapped lines inside a selection box. */
+  /* Time range covered by the tapped lines inside a selection box. With repeats the lines are played more than
+     once: use the time round playing now or played last (as a click on a line does), else the first. */
   function selRange(sel) {
     if (!sel || sel.box) return null;
-    const inside = timedLines().filter(l => l.page === sel.page && l.y1 > sel.y && l.y0 < sel.y + sel.h);
-    if (!inside.length) return null;
-    const start = Math.min(...inside.map(l => l.t)), lastT = Math.max(...inside.map(l => l.t));
-    const after = timedLines().find(l => l.t > lastT + 0.05);
-    return { start, end: after ? after.t : (duration() || lastT + 8) };
+    const inBox = new Set(lines().filter(l => !l.off && l.page === sel.page && l.y1 > sel.y && l.y0 < sel.y + sel.h).map(l => l.id));
+    const taps = timedTaps(), runs = [];
+    taps.forEach((tp, i) => {
+      if (!inBox.has(tp.id)) return;
+      const prev = runs[runs.length - 1];
+      if (prev && prev.last === i - 1) prev.last = i; else runs.push({ first: i, last: i });
+    });
+    if (!runs.length) return null;
+    const range = r => ({ start: taps[r.first].t, end: taps[r.last + 1]?.t ?? (duration() || taps[r.last].t + 8) });
+    const now = nowT(), all = runs.map(range);
+    return [...all].reverse().find(x => x.start <= now + 0.05) || all[0];
   }
+  /* Where a click on a line jumps to: that line in the time round playing now (its last tap up to now), or
+     its first tap if the recording hasn't got there yet. */
+  function tapToJump(l) {
+    const ts = tapsOf(l); if (!ts.length) return null;
+    const now = nowT();
+    return [...ts].reverse().find(tp => tp.t <= now + 0.05) || ts[0];
+  }
+
   function highlight(color) {
     const r = rec(), sel = P.sel; if (!sel) return;
     if (sel.box) {
@@ -913,7 +1079,9 @@ const Pdf = (() => {
     const sel = P.sel; if (!sel || sel.box) return;
     const v = await askText({ title: `Add a note on page ${sel.page + 1}`, label: 'Ctrl+Enter to save', multiline: true });
     if (!v || v === '\u0000delete') return;
-    rec().notes.push({ id: uid(), page: sel.page, x: Math.min(0.97, sel.x + sel.w), y: Math.max(0.01, sel.y), text: v });
+    // the pin sits on the right edge of the area, halfway down: on the row that was marked, even when the box
+    // was started in the gap above it
+    rec().notes.push({ id: uid(), page: sel.page, x: Math.min(0.97, sel.x + sel.w), y: Math.max(0.01, sel.y + sel.h / 2), text: v });
     rec().notes.sort((a, b) => a.page - b.page || a.y - b.y);
     P.sel = null;
     saveSong(); draw(); renderPanel(); renderSelection(); refreshLibraryList();
@@ -1027,6 +1195,7 @@ const Pdf = (() => {
       ['M', 'Metronome tempo and beats'], ['N', 'Note on the selected area'],
       ['Delete', 'Remove the selected highlight'], ['Esc', 'Clear the selection'],
       ['F', 'Follow the recording on/off'], ['T', 'Tap a line or page (while setting up Follow)'],
+      ['Click', 'While setting up Follow: tap the line or page you click, when the music goes back to it'],
       ['D', 'Drawing on/off (Ctrl+Z / Ctrl+Y: undo, redo)'],
       ['Ctrl+O', 'Open a file'], ['?', 'Guide and shortcuts'],
     ];

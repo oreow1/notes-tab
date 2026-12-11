@@ -76,6 +76,7 @@ async function importLabels(data) {
   rec.fingers ??= []; rec.notes ??= [];
   // "jianpu": "add" / "only" switches the jianpu line on, unless the song already has its own choice
   if (JIANPU_MODES.includes(data.jianpu) && !rec.prefs?.jianpu) rec.prefs = { ...rec.prefs, jianpu: data.jianpu };
+  if (typeof data.joinRests === 'boolean' && rec.prefs?.joinRests == null) rec.prefs = { ...rec.prefs, joinRests: data.joinRests };
   const track = data.track ?? 0;
   let added = 0, keptF = 0, addedN = 0, keptN = 0;
   for (const f of data.fingers || []) {

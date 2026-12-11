@@ -190,7 +190,8 @@ const S = {
   petaluma: false,       // the Petaluma music font is in use (its time signatures get shrunk)
   renderSeq: 0,          // counts finished renders, so code can wait for the next one
   notePx: 0,             // height of the tallest bar note as last drawn (room under each line)
-  fmode: false, fedit: null, lastFing: null, // fingering mode, the label being edited, the label just saved (for "+")
+  fedit: null, lastFing: null, // the label box open (a label clicked outside Edit), the label just typed (for "+")
+  emode: false, nsel: null, nselTo: null, etab: 'notes', // Edit: on, the picked note, the end of a picked run, the edit bar's tab
   counting: false, countTimer: 0, // a count-in is clicking
   tlCache: null, beatMap: null,   // bars in playing order; the beats in recording time
   audioReplace: false,   // the next recording picked replaces the one in use instead of being added

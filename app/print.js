@@ -35,7 +35,7 @@ async function renderSettled(start) {
 /* Draw the sheet at page width, copy each line (with its labels) into a print block that never splits across pages, print, then put the screen view back. */
 async function preparePrint(opts) {
   if (S.playing) S.api.pause(); cancelCountIn();
-  if (S.fmode) setFingerMode(false, true);
+  if (S.emode) setEditMode(false);
   if (Ink.on) setDrawMode(false);
   $('#printRoot')?.remove();
   const d = S.api.settings.display, core = S.api.settings.core;

@@ -111,6 +111,7 @@ function wireApi() {
     }, 0);
   });
   api.error.on(e => { console.error(e); toast('Tab engine error: ' + (e?.message || e), true); });
+  wireSteady(api); // redraws keep the old drawing up until the new one is ready, and keep your place (steady.js)
 }
 function setReady(v) {
   S.ready = v;
@@ -160,7 +161,6 @@ async function openSongById(id) {
   const rec = await DB.getSong(id); if (rec) openSong(rec);
 }
 function openSong(rec, parsedScore = null) {
-  if (S.fmode) setFingerMode(false, true);
   if (S.emode) setEditMode(false);
   S.notePx = 0;
   cancelCountIn(); // also when a PDF is opened in the middle of a tab's count-in
@@ -227,7 +227,7 @@ function trackLabel(t, i) {
 function fillTrackSelect() {
   const t = S.score.tracks[S.trackIdx];
   $('#partName').textContent = t ? trackLabel(t, S.trackIdx).replace(/^\d+\. /, '') : 'Part';
-  $('#btnPart').disabled = false; $('#btnSound').disabled = false; $('#btnFinger').disabled = false; $('#btnEdit').disabled = false;
+  $('#btnPart').disabled = false; $('#btnSound').disabled = false; $('#btnEdit').disabled = false;
 }
 /* Show another part (instrument) of the song. */
 function pickTrack(i) {
@@ -235,8 +235,7 @@ function pickTrack(i) {
   S.trackIdx = i;
   if (S.song) { S.song.prefs.track = S.trackIdx; saveSong(); }
   applyStaveProfile(false);
-  if (S.fmode) setFingerMode(false, true);
-  if (S.emode) { S.nsel = null; if (S.score.tracks[S.trackIdx]?.staves[0]?.isPercussion) setEditMode(false); }
+  if (S.emode) { S.nsel = null; S.nselTo = null; }
   ensureLabelSpace(false);
   S.api.renderTracks([S.score.tracks[S.trackIdx]]);
   fillTrackSelect();
@@ -264,7 +263,6 @@ async function openSample() {
   }
 }
 function closeSong() {
-  if (S.fmode) setFingerMode(false, true);
   if (S.emode) setEditMode(false);
   setDrawMode(false);
   if (S.kind === 'pdf') Pdf.leave();
@@ -275,7 +273,7 @@ function closeSong() {
   $('#songTitle').textContent = 'No song open'; $('#songArtist').textContent = '';
   document.title = 'notes-tab';
   $('#partName').textContent = 'Part';
-  $('#btnPart').disabled = true; $('#btnSound').disabled = true; $('#btnFinger').disabled = true; $('#btnEdit').disabled = true; $('#mixerPop').hidden = true;
+  $('#btnPart').disabled = true; $('#btnSound').disabled = true; $('#btnEdit').disabled = true; $('#mixerPop').hidden = true;
   $('#btnDraw').disabled = true; if (isFull()) setFullscreen(false);
   setReady(false); updateTime(0, 0);
   renderPanel(); renderSelection(); syncTransportUi(); renderWelcome();
@@ -326,7 +324,7 @@ function applyStaveProfile(rerender = true) {
   // drum tracks have no tab, so they always show their drum staff; with jianpu the staff flags decide (see above)
   const drums = !!S.score?.tracks[S.trackIdx]?.staves[0]?.isPercussion;
   const want = drums || jianpuMode() !== 'off' ? alphaTab.StaveProfile.Default : staveProfileFor(staffMode());
-  const flagsChanged = applyStaffFlags();
+  const flagsChanged = applyStaffFlags() | applyMultiRest(false);
   const profileChanged = S.api.settings.display.staveProfile !== want;
   if (profileChanged) { S.api.settings.display.staveProfile = want; S.api.updateSettings(); }
   if (rerender && S.score && (profileChanged || flagsChanged)) S.api.render();
@@ -335,6 +333,24 @@ function applyStaveProfile(rerender = true) {
 function setJianpuMode(m) {
   if (!S.song || S.kind !== 'tab') return;
   S.song.prefs.jianpu = m; saveSong(); applyStaveProfile();
+}
+/* Join empty bars (View, kept per song in prefs.joinRests): a run of bars where the shown part rests is drawn as one
+   bar with a count (alphaTab's multi-bar rest). Only the drawing changes: playback, bar numbers and labels don't.
+   Off while editing, so each bar can be clicked. Returns true if it changed. */
+function joinRestsOn() { return S.kind === 'tab' && !!S.song?.prefs?.joinRests; }
+function applyMultiRest(render = true) {
+  const ss = S.score?.stylesheet; if (!ss) return false;
+  const on = joinRestsOn() && !S.emode;
+  const cur = ss.perTrackMultiBarRest, isOn = !!cur?.has(S.trackIdx) && cur.size === 1;
+  if (on === isOn && (on || !cur?.size)) return false;
+  ss.perTrackMultiBarRest = on ? new Set([S.trackIdx]) : null;
+  if (render) S.api.render();
+  return true;
+}
+function toggleJoinRests() {
+  if (!S.song || S.kind !== 'tab') return;
+  S.song.prefs.joinRests = !joinRestsOn(); saveSong(); applyMultiRest(); syncViewUi();
+  toast(joinRestsOn() ? 'Empty bars joined (the drawing only; it plays the same)' : 'Every bar shown');
 }
 function cycleJianpuMode() {
   if (!S.song || S.kind !== 'tab') return;
@@ -400,6 +416,7 @@ function syncViewUi() {
   $$('#cursorSeg button').forEach(b => b.classList.toggle('on', b.dataset.cursor === cursor));
   const labels = Prefs.get('labels', true);
   $('#btnLabels').classList.toggle('on', labels); $('#btnLabels').textContent = labels ? 'On' : 'Off';
+  const jr = joinRestsOn(); $('#btnJoinRests').classList.toggle('on', jr); $('#btnJoinRests').textContent = jr ? 'On' : 'Off';
   $('#btnFollow').classList.toggle('on', follow); $('#btnFollow').textContent = follow ? 'On' : 'Off';
   const ink = Prefs.get('ink', true);
   $('#btnInk').classList.toggle('on', ink); $('#btnInk').textContent = ink ? 'On' : 'Off';
@@ -434,8 +451,8 @@ function showHelp(tab = null) {
     ['Playing', [['Space', 'Play / pause'], ['Home', 'Back to the start (or loop start)'], ['[ and ]', 'Slower / faster by 5%']]],
     ['Your recording', [[', and .', 'Cursor 20 ms earlier / later from the bar playing now on (synced recording)'], ['Shift', '+ click a bar the moment it starts playing: it starts there now (snaps to the beat)']]],
     ['Practice', [['L', 'Loop on/off. With bars selected: loop those bars'], ['C', 'Count-in on/off (also before every loop repeat)'], ['M', 'Metronome on/off (also over a recording)']]],
-    ['Bars & notes', [['N', 'Note on the selected bar'], ['Esc', 'Clear the selection'], ['E', 'Edit notes: click a note, change it in the palette above it'], ['1–7 · 0', 'While editing: change the note (jianpu digit) · make it a rest, then go on to the next note'], ['← → · ↑ ↓', 'While editing: next / previous note · octave up / down'], ['Del', 'While editing: note → rest; on a rest, remove it']]],
-    ['Fingering', [['G', 'Fingering: click a note, type a finger; each digit saves and jumps to the next note'], ['← →', 'Next / previous note'], ['Backspace', 'In an empty box: back to the note before'], ['Del', 'Clear the label'], ['+', 'Right after a digit: also show the string and fret (1 ‑A4). Other text: type it, then Enter'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo labels, bar notes, sections and highlights']]],
+    ['Bars & notes', [['N', 'Note on the selected bar'], ['Esc', 'Clear the selection'], ['E', 'Edit: click a note, change it from the bar under the sheet'], ['Tab', 'While editing: next tab (Notes, Fingering, Marks, Bars & key)'], ['1–7 · 0', 'Notes tab: change the note (jianpu digit) · make it a rest, then go on to the next note'], ['← → · ↑ ↓', 'While editing: next / previous note · octave up / down (Notes tab)'], ['Del', 'Notes tab: note → rest; on a rest, remove it'], ['S · L / T · A · .', 'Marks tab: slur · 拉 / 推 · accent · staccato'], ['Ctrl+Z / Ctrl+Y', 'While editing: undo / redo any change']]],
+    ['Fingering', [['G', 'Edit on the Fingering tab: click a note, type a finger; each digit saves and jumps to the next note'], ['N / W · L / T', 'Erhu: 内 / 外 before the finger · 拉 / 推 bowing'], ['← →', 'Next / previous note'], ['Backspace', 'On a note without a label: back to the note before'], ['Del', 'Clear the label'], ['+', 'Right after a digit: also show the string and fret, or the note name'], ['Enter', 'Any other text as the label'], ['Ctrl+Z / Ctrl+Y', 'Undo / redo labels, bar notes, sections and highlights (when not editing)']]],
     ['View & files', [['T', 'Staff: tab → both → notation'], ['J', 'Jianpu: off → added line → jianpu only'],['B', 'Play cursor: note → whole bar → off'], ['D', 'Drawing on/off (Ctrl+Z / Ctrl+Y: undo, redo)'], ['F', 'Follow cursor on/off'], ['Ctrl+P', 'Print or save as PDF'], ['Ctrl+O', 'Open a file'], ['?', 'Guide and shortcuts']]],
   ];
   const group = ([title, rows]) => h('div', {}, h('h4', {}, title),
@@ -571,7 +588,7 @@ function snapClick(on, t) {
 }
 /* Shift+click while the recording plays: the clicked bar starts at this moment of the recording. */
 function barStartsNow(e) {
-  if (!e.shiftKey || e.button !== 0 || !S.playing || S.fmode || Ink.on) return;
+  if (!e.shiftKey || e.button !== 0 || !S.playing || S.emode || Ink.on) return;
   const pts = liveSyncPoints(), bl = S.api.boundsLookup; if (!pts || !bl) return;
   const r = $('#at').getBoundingClientRect(), beat = beatAtPos(bl, e.clientX - r.left, e.clientY - r.top);
   if (!beat) return;
@@ -778,21 +795,19 @@ function clearSelection() {
 const barName = (s, e) => s === e ? `Bar ${s + 1}` : `Bars ${s + 1}–${e + 1}`;
 /* In fingering or drawing mode, the panel's top card shows that mode's tips instead of the bar selection. */
 function modeHint() {
-  const m = Ink.on && S.song ? 'draw' : S.fmode ? 'finger' : S.emode ? 'edit' : null;
+  const m = Ink.on && S.song ? 'draw' : S.emode ? 'edit' : null;
   $('#selCard').classList.toggle('mode', !!m);
   if (!m) return false;
   $('#selCard').hidden = false; // a mode's tips always show
-  $('#selLabel').textContent = m === 'draw' ? 'Drawing' : m === 'edit' ? 'Editing notes' : 'Fingering';
+  $('#selLabel').textContent = m === 'draw' ? 'Drawing' : 'Editing';
   $('#selHint').hidden = false;
   if (m === 'edit') {
-    $('#selHint').replaceChildren('Click a note: a palette opens above it to change the note or its length, tie it (⌒), add a note before or after or a chord note, or delete it (it becomes a rest). ▶ Bar plays the bar. Lengths keep the bar full. Typing 1–7 or 0 moves on to the next note; ← →, ↑ ↓ octave, Del. Ctrl+Z undoes. Press Edit or E again when finished.',
+    $('#selHint').replaceChildren('Click a note, then use the bar under the sheet. Its tabs: Notes (the note, its length, adding and deleting), Fingering (labels and bowing), Marks (dynamics, slurs, articulations, words) and Bars & key (1 = ?, time, bars, repeats). Tab switches between them. Shift+click a later note to pick a run. Ctrl+Z undoes. Press Done, E or Esc when finished.',
       ...(S.song?.fileOrig ? [h('br'), h('button', { class: 'linkbtn', onclick: editRestoreOriginal }, 'Go back to the original file')] : []));
     $('#selClear').hidden = true;
     return true;
   }
-  $('#selHint').textContent = m === 'draw'
-    ? 'Draw with a pen or the mouse; the tools are in the bar at the left of the sheet. Ctrl+Z undoes, Ctrl+Y redoes. Press D or ✓ when done.'
-    : 'Click a note, then type a finger: it saves and moves to the next note. Click any label to change it, Ctrl+Z undoes. Press Done or Esc when finished.';
+  $('#selHint').textContent = 'Draw with a pen or the mouse; the tools are in the bar at the left of the sheet. Ctrl+Z undoes, Ctrl+Y redoes. Press D or ✓ when done.';
   $('#selClear').hidden = true;
   return true;
 }
@@ -812,19 +827,11 @@ function renderSelection() {
 }
 /* Ctrl+Z / Ctrl+Y: undo or redo the last change to labels, bar notes, sections or highlights, and redraw. */
 function undoMarks(redo = false) {
-  if (S.fedit && !S.fmode) S.fedit = null; // a label box open for one edit closes (digits typed in it are already saved)
+  if (S.fedit) S.fedit = null; // a label box open for one edit closes (digits typed in it are already saved)
   const r = stepHistory(redo);
   if (!r) { toast(redo ? 'Nothing to redo' : 'Nothing to undo'); return; }
   if (S.kind === 'pdf') { Pdf.clearSelection(); Pdf.draw(); Pdf.renderPanel(); }
   else {
-    // in fingering mode, the box moves to the label that changed, so you can carry on from there
-    if (S.fmode && r.what === 'label') {
-      const ids = list => new Map((list[0] || []).map(f => [f.id, f.text]));
-      const a = ids(r.before), b = ids(r.after);
-      const f = (r.after[0] || []).find(x => a.get(x.id) !== x.text) || (r.before[0] || []).find(x => !b.has(x.id));
-      S.fedit = f ? { track: f.track, staff: f.staff ?? 0, bar: f.bar, voice: f.voice, beat: f.beat, string: strOf(f.string), ...(f.pitch != null ? { pitch: f.pitch } : {}) } : null;
-      S.lastFing = null;
-    }
     if (S.sel && S.sel.end >= (S.score?.masterBars.length || 0)) S.sel = null;
     ensureLabelSpace(); drawOverlay(); renderPanel(); renderSelection();
   }
@@ -880,13 +887,11 @@ function drawOverlay() {
   let ov = $('.ov', host);
   if (!ov) {
     ov = h('div', { class: 'ov' }); host.append(ov);
-    ov.addEventListener('mousedown', fingerClick);
     ov.addEventListener('mousedown', editClick);
-    ov.addEventListener('mousemove', fingerHover); ov.addEventListener('mouseleave', () => $('.fing-ring.hover', ov)?.remove());
   }
   ov.innerHTML = '';
-  ov.classList.toggle('fmode', !!S.fmode);
   ov.classList.toggle('emode', !!S.emode);
+  drawJianpuMarks(ov); // slurs, bowing and articulations on the jianpu line (jianpu.js)
   const bl = S.api.boundsLookup;
   const rec = S.song;
   const showLabels = showLabelsNow(), lsc = S.api.settings.display.scale;
@@ -942,9 +947,14 @@ function drawOverlay() {
   const rows = labelRowsOf(S.fedit ? [...shown, S.fedit] : shown);
   for (const f of shown) {
     const p = fingerPos(f, bottoms, rows.get(f)); if (!p) continue;
-    const el = h('div', { class: 'fing', style: `left:${p.x}px;top:${p.y}px`, title: S.fmode ? '' : 'Click to change this label' }, ...fingerContent(f.text, p.note));
+    const el = h('div', { class: 'fing', style: `left:${p.x}px;top:${p.y}px`, title: S.emode ? 'Click to pick its note' : 'Click to change this label' }, ...fingerContent(f.text, p.note));
     // a click on a label edits it, also outside fingering mode (then just that one label)
-    el.addEventListener('mousedown', e => { if (e.button !== 0 || Ink.on || S.emode) return; e.preventDefault(); e.stopPropagation(); openFingerEdit(f, !S.fmode); });
+    el.addEventListener('mousedown', e => {
+      if (e.button !== 0 || Ink.on) return;
+      e.preventDefault(); e.stopPropagation();
+      if (S.emode) { const b = beatOf(f); if (b) { selectBeat(b, noteOf(b, f)); if (S.etab !== 'finger') setEditTab('finger'); else drawOverlay(); } return; } // editing: pick its note
+      openFingerEdit(f, true);
+    });
     ov.append(el);
   }
   if (S.fedit) {
@@ -958,7 +968,7 @@ function drawOverlay() {
     }
   }
   if (selBox && !S.emode) ov.append(floatingToolbar(selBox, host.clientWidth));
-  drawNotePalette(ov);
+  drawNoteRing(ov); renderEditDock();
   // Size the room under each line to the tallest bar note actually drawn (the first layout only guesses).
   const bns = $$('.bar-note', ov);
   const measured = bns.length ? Math.ceil(Math.max(...bns.map(e => e.offsetHeight)) / lsc) : 0;
@@ -1240,9 +1250,9 @@ function wireUi() {
   syncViewUi();
 
   $('#btnPart').onclick = e => { e.stopPropagation(); openMixer(); };
-  $('#btnFinger').onclick = () => setFingerMode(!S.fmode);
   $('#btnEdit').onclick = () => setEditMode(!S.emode);
   $('#btnLabels').onclick = toggleLabels;
+  $('#btnJoinRests').onclick = toggleJoinRests;
   $('#btnInk').onclick = toggleInkShown;
   $('#btnDraw').onclick = () => setDrawMode(!Ink.on);
   $('#btnFull').onclick = () => setFullscreen();
@@ -1314,11 +1324,10 @@ function wireUi() {
     if (e.key === 'j' || e.key === 'J') { cycleJianpuMode(); return; }
     if (e.key === 'f' || e.key === 'F') { toggleFollow(); return; }
     if (!S.song) return;
-    if (e.key === 'g' || e.key === 'G') { setFingerMode(!S.fmode); return; }
+    if (e.key === 'g' || e.key === 'G') { setFingerMode(!fingerTabOn()); return; }
     if ((e.key === 'e' || e.key === 'E') && S.kind === 'tab') { setEditMode(!S.emode); return; }
     if (e.key === 'Escape' && S.emode) { setEditMode(false); return; }
     if (e.key === 'b' || e.key === 'B') { cycleCursorMode(); return; }
-    if (e.key === 'Escape' && S.fmode) { setFingerMode(false); return; }
     switch (e.key) {
       case ' ': e.preventDefault(); tabPlayPause(); break;
       case 'Home': e.preventDefault(); tabStop(); break;
