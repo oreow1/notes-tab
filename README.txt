@@ -2,6 +2,8 @@ NOTES-TAB
 =========
 Double-click "notes-tab.html" (opens in Chrome or Edge). No internet needed.
 Keep the whole folder together: the page needs the "app" and "lib" folders next to it.
+Or use the link https://oreow1.github.io/notes-tab/ : after the first visit it opens without
+internet too, and View -> "Install as app..." gives it its own window and a Start menu icon.
 ("sounds" is optional: it only holds the better soundfont, see below.)
 
 OPEN A SONG
@@ -168,6 +170,8 @@ WHERE YOUR DATA LIVES
   Clearing the browser's site data deletes them, so use Library -> Export backup now and then.
   Import puts a backup back (or moves your library to another PC/browser). If a song is already in
   the library and was changed more recently than the backup copy, the library copy is kept.
+  The link, the installed app and a copy opened from the folder each keep their own library
+  (the link and the installed app share one); Export backup / Import moves songs between them.
 
 CREDITS
   Notation and playback: alphaTab (MPL-2.0). Music font: Petaluma by Steinberg (SIL OFL),

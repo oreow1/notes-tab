@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>notes-tab</title>
 <link rel="stylesheet" href="app/app.css">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="theme-color" content="#1f2229">
 <script>/* theme and its custom colours before anything is drawn (see settings.js) */try{var d=document.documentElement,t=localStorage.getItem('tp-theme')||'dark';if(t==='auto')t=matchMedia('(prefers-color-scheme: dark)').matches?(localStorage.getItem('tp-autoDark')==='navy'?'navy':'dark'):'light';if(['light','sepia','dark','navy'].indexOf(t)<0)t='dark';d.dataset.theme=t;var c=(JSON.parse(localStorage.getItem('tp-look')||'{}').colors||{})[t]||{};for(var k in c)d.style.setProperty(k,c[k])}catch(e){}</script>
 </head>
 <body>
@@ -43,6 +46,10 @@
         <h4 class="vhead tab-ui">Instrument sounds</h4>
         <div class="vcol tab-ui"><span class="small muted" id="sfName">Built-in (small)</span>
           <div class="vbtns"><button class="btn" id="btnSfLoad" title="Use a bigger, better-sounding .sf2 / .sf3 soundfont">Load soundfont…</button><button class="btn" id="btnSfReset" hidden>Use built-in</button></div>
+        </div>
+        <div id="installRow" hidden>
+          <h4 class="vhead">App</h4>
+          <div class="vrow"><span>Its own window, works without internet</span><button class="btn" id="btnInstall" title="Install notes-tab as an app on this computer: it opens from the Start menu or taskbar, also offline">Install as app…</button></div>
         </div>
       </div>
     </div>
@@ -180,6 +187,7 @@
 <script src="app/settings.js"></script>
 <script src="app/guide.js"></script>
 <script src="app/draw.js"></script>
+<script src="app/offline.js"></script>
 <script src="app/boot.js"></script>
 </body>
 </html>

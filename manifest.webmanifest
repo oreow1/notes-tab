@@ -1,0 +1,15 @@
+{
+  "name": "notes-tab",
+  "short_name": "notes-tab",
+  "description": "Practise from tabs, scores and PDFs along with your recordings.",
+  "start_url": "notes-tab.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1f2229",
+  "theme_color": "#1f2229",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

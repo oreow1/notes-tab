@@ -157,6 +157,7 @@ const GUIDE = [
       <li>Songs, notes and recordings are saved inside this browser, on this computer only. Chrome and Edge each keep their own.</li>
       <li>Clearing the browser's site data deletes them, so use <b>☰ Library → Export backup</b> now and then. Tick “Include recordings” to save those too.</li>
       <li><b>Import</b> puts a backup back, or moves your library to another computer or browser. If a song was changed more recently than its copy in the backup, your current copy is kept.</li>
+      <li>The web link opens without internet after your first visit: the app saves itself in the browser. <b>View ▾ → Install as app…</b> (Chrome or Edge, on the link) gives it its own window and a Start menu / taskbar icon. The link and the installed app share one library; a copy opened from a folder on disk has its own (use Export backup and Import to move songs).</li>
     </ul>`],
 ];
 

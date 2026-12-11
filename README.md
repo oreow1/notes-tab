@@ -10,7 +10,7 @@ A practice player for tabs and scores that runs in your browser. No install, no 
 
 ## Use it
 
-**Online:** <https://oreow1.github.io/notes-tab/>
+**Online:** <https://oreow1.github.io/notes-tab/>. After the first visit the link also opens without internet (the app saves itself in the browser), and **View → Install as app…** (Chrome or Edge) gives it its own window and a Start menu / taskbar icon.
 
 **Offline:** download the ZIP (green **Code** button → **Download ZIP**, or from **Releases**), unzip it, and double-click `notes-tab.html` (Chrome or Edge). Keep the whole folder together.
 
