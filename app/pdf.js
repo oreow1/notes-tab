@@ -273,13 +273,17 @@ const Pdf = (() => {
   const Click = Object.assign(makeClicker(), { // ensure / blip / stopAll come from practice.js
     timer: 0, next: 0, beat: 0,
     interval() { const p = rec().prefs; return 60 / (p.bpm * p.speed / 100); },
-    countIn(t0) { const n = rec().prefs.beats, iv = this.interval(); for (let k = 0; k < n; k++) this.blip(t0 + k * iv, k === 0); return t0 + n * iv; },
+    countIn(t0) { const n = rec().prefs.beats, iv = this.interval(); for (let k = 0; k < n; k++) this.tick(t0 + k * iv, k === 0 ? 'accent' : 'beat', true); return t0 + n * iv; },
     start(t0) {
       clearInterval(this.timer);
       this.next = t0; this.beat = 0;
       const run = () => {
         const c = this.ctx, n = rec()?.prefs.beats || 4;
-        while (this.next < c.currentTime + 0.15) { this.blip(this.next, this.beat % n === 0); this.next += this.interval(); this.beat++; }
+        while (this.next < c.currentTime + 0.15) {
+          const iv = this.interval();
+          for (const x of beatTicks(this.next, iv, this.beat % n === 0)) this.tick(x.t, x.kind); // with subdivisions on, the clicks between beats too
+          this.next += iv; this.beat++;
+        }
       };
       run(); this.timer = setInterval(run, 25);
     },
@@ -352,7 +356,7 @@ const Pdf = (() => {
   }
   function applySpeed() {
     const p = rec()?.prefs; if (!p || !P.audio) return;
-    P.audio.playbackRate = p.speed / 100; P.audio.preservesPitch = true;
+    P.audio.playbackRate = p.speed / 100; P.audio.preservesPitch = true; P.audio.volume = clamp(p.recVol ?? 1, 0, 1);
   }
   function setSource(src) {
     const r = rec(); if (!r) return;
@@ -437,6 +441,15 @@ const Pdf = (() => {
     renderPanel(); tick();
   }
 
+  /* The recording's volume, in the Sound menu (the song keeps it). */
+  function volumeRow() {
+    const p = rec().prefs, v = clamp(p.recVol ?? 1, 0, 1);
+    const out = h('b', { class: 'tp-pct' }, Math.round(v * 100) + '%');
+    const r = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: v, title: 'How loud the recording plays' });
+    r.addEventListener('input', () => { p.recVol = +r.value; out.textContent = Math.round(r.value * 100) + '%'; applySpeed(); saveSong(); });
+    return h('div', { class: 'menu-vol' }, h('span', {}, 'Volume'), r, out);
+  }
+
   /* metronome popover */
   function tempoPop(e) {
     e?.stopPropagation();
@@ -467,7 +480,8 @@ const Pdf = (() => {
       rng,
       h('div', { class: 'tp-row' }, h('span', {}, 'Beats per bar'), beats),
       h('label', { class: 'tp-check' }, cw, 'Click along with the recording too'),
-      h('p', { class: 'small muted' }, 'With “Click” selected (bottom right) Play gives metronome clicks only. Count-in plays one bar of clicks first. The speed % applies to the clicks too.'));
+      h('p', { class: 'small muted' }, 'With “Click” selected (bottom right) Play gives metronome clicks only. Count-in plays one bar of clicks first. The speed % applies to the clicks too.'),
+      metroSettings(Click));
   }
 
   /* ---------------------------------------------------------------- */
@@ -1225,7 +1239,7 @@ const Pdf = (() => {
   return {
     importFile, open, leave, wire, key, showHelp, setZoom, playPause, stop, setSpeed, setSource, loopButton, usingAudio, hasAudio,
     highlight, addNote: () => addNote(), addSection: () => addSection(), clearSelection, renderPanel, renderSelection,
-    syncUi, openSetup, recordingAdded, tempoPop, draw,
+    syncUi, openSetup, recordingAdded, tempoPop, volumeRow, draw,
     get selection() { return P.sel; }, get state() { return P; },
   };
 })();

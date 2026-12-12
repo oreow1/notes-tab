@@ -20,6 +20,9 @@ PRACTICE
   C ............ count-in on/off       M ........ metronome on/off
                  (count-in is one bar of clicks before playing and before every loop repeat;
                   both also work with your recording, at the recording's own tempo)
+                 The Metronome button opens its menu: click sound (Beep, Woodblock, Click, Cowbell,
+                  Hi-hat), a louder first beat, clicks between beats (8ths or triplets), and the
+                  metronome and count-in volumes. The same for every song.
   N ............ note on selected bar  Esc ...... clear selection
   G ............ fingering labels (see below)
   E ............ edit notes in the score (see FIX NOTES IN THE SCORE)
@@ -31,7 +34,7 @@ PRACTICE
   While Loop is on, dragging across bars loops those bars instead. The loop is saved with the song.
   Rename the highlight colours in the right panel (e.g. "Hard", "Got it").
   Part button (top bar, e.g. "Bass · 4-string ▾"): pick which part to show, and mute / solo / volume per
-    instrument, or "Only this track".
+    instrument, the master volume (or the recording's volume), or "Only this track".
   Fingering, Edit and Draw sit together in the top bar: only one is on at a time.
   View (top bar): staff for this song (tab, both or notation only), the default staff for new songs,
     labels & bar notes on/off, follow cursor, zoom, space between lines (− / +), light/dark, print,
@@ -155,7 +158,8 @@ PDF SCORES (e.g. erhu jianpu)
     is highlighted, the page scrolls by itself, and clicking a line jumps there. Select lines and
     press Loop to loop just those.
   Sound -> "Click" (instead of Recording) practises with metronome clicks only. The tempo button (e.g. ♩=72)
-    sets tempo, beats per bar and tap tempo; Count-in gives one bar of clicks first.
+    sets tempo, beats per bar and tap tempo, and the click sound and volumes; Count-in gives one bar of
+    clicks first. The recording's volume is at the bottom of the Sound menu.
   Arrow keys go back/forward 5 seconds. Click the title at the top to rename the score.
 
 BETTER INSTRUMENT SOUNDS (optional)

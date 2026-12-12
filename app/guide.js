@@ -27,7 +27,8 @@ const GUIDE = [
       <li>Turn on <b>Count-in</b> (<kbd>C</kbd>) for one bar of clicks before playing and before every repeat, and <b>Metronome</b> (<kbd>M</kbd>) for a click on every beat.</li>
       <li>Start slow with <b>Speed</b>, then raise it as it gets easier.</li>
     </ol>
-    <p class="g-tip">While Loop is on, dragging across bars loops those bars instead. The loop is saved with the song.</p>`],
+    <p class="g-tip">While Loop is on, dragging across bars loops those bars instead. The loop is saved with the song.</p>
+    <p class="g-tip">The <b>Metronome</b> button opens its menu (<kbd>M</kbd> just turns it on and off): the click sound (Beep, Woodblock, Click, Cowbell or Hi-hat), a louder first beat of each bar, clicks between the beats (eighths or triplets) for slow practice, and how loud the metronome and the count-in are. These are the same for every song. The music's own volume is in the <b>Part ▾</b> menu (top bar), or for a PDF score's recording in <b>Sound ▾</b>.</p>`],
 
   ['mark', 'Notes, highlights and sections', `
     <ol>
@@ -134,7 +135,7 @@ const GUIDE = [
       <li>Drag a box on the page to highlight it in a colour, pin a <b>Note</b> or name a <b>Section</b>. Click a highlight to recolour it, or press <kbd>Delete</kbd> to remove it.</li>
       <li><b>Sound ▾</b> → <b>+ Add recording…</b> adds an MP3; its waveform appears at the bottom. Click it to jump, drag on it to loop that part. Speed slows it without changing the pitch.</li>
       <li><b>Follow…</b> (in the <b>Sound ▾</b> menu) sets up follow-along: press Play and tap <kbd>T</kbd> as each line starts (<b>Line by line</b>) or as each page starts (<b>Page turns</b>). When the music goes back to an earlier line or page (a repeat or D.S.), click it on the page as it starts, then carry on with <kbd>T</kbd>. Once it's set up, the current line is highlighted, the page scrolls by itself, and clicking a line jumps there.</li>
-      <li>No recording? <b>Click</b> practises with metronome clicks only; the tempo button (e.g. ♩=72) sets the tempo and beats per bar.</li>
+      <li>No recording? <b>Click</b> practises with metronome clicks only; the tempo button (e.g. ♩=72) sets the tempo and beats per bar, and the click sound and volumes. The recording's volume is in <b>Sound ▾</b>.</li>
     </ol>
     <p class="g-tip"><kbd>←</kbd> and <kbd>→</kbd> go back or forward 5 seconds. Click the title at the top to rename the score.</p>`],
 

@@ -76,7 +76,7 @@ function renderRecMenu() {
     const a = Pdf.hasAudio(), useA = Pdf.usingAudio();
     m.append(item('Click', 'metronome clicks only', !useA, () => Pdf.setSource('click')));
     if (a) m.append(item('Recording', rec.audioName, useA, () => Pdf.setSource('audio')),
-      item('Follow…', 'the page follows the recording', false, openSync, 'add'));
+      item('Follow…', 'the page follows the recording', false, openSync, 'add'), Pdf.volumeRow());
     else m.append(item('+ Add recording…', null, false, () => pickRecording(false), 'add'));
     return;
   }

@@ -90,10 +90,10 @@ function wireApi() {
     S.playing = e.state === 1;
     if (!S.playing) S.barPlay = null; // paused by hand: ▶ Bar is over
     updatePlayBtn();
-    if (S.playing && S.source === 'audio' && S.song?.prefs.metronome) RecMetro.start(); else if (!S.playing) RecMetro.stop();
+    if (S.playing && S.song?.prefs.metronome) { RecMetro.report(S.api.timePosition, true); RecMetro.start(); } else if (!S.playing) RecMetro.stop();
   });
   api.playerFinished.on(loopRepeatWithCountIn);
-  api.playerPositionChanged.on(e => { S.endTime = e.endTime; S.curTick = e.currentTick; if (!S.seeking) updateTime(e.currentTime, e.endTime); updateBpm(); if (S.barPlay) barPlayCheck(e.currentTick); });
+  api.playerPositionChanged.on(e => { if (S.playing) RecMetro.report(e.currentTime); S.endTime = e.endTime; S.curTick = e.currentTick; if (!S.seeking) updateTime(e.currentTime, e.endTime); updateBpm(); if (S.barPlay) barPlayCheck(e.currentTick); });
   api.beatMouseDown.on(beat => { S.selDown = beat.voice.bar.index; });
   api.beatMouseUp.on(beat => {
     if (S.selDown == null) return;
@@ -121,7 +121,7 @@ function applyPlayerPrefs() {
   const api = S.api, p = S.song?.prefs; if (!p || !S.score) return;
   api.playbackSpeed = p.speed / 100;
   api.countInVolume = 0; // the app plays its own count-in (also before loop repeats and with a recording)
-  api.metronomeVolume = p.metronome && S.source === 'synth' ? 1 : 0; // with a recording: RecMetro
+  api.metronomeVolume = 0; // the app plays its own metronome (RecMetro), in the sound picked in its menu
   applyLoop();
   if (S.source === 'synth') {
     S.score.tracks.forEach((t, i) => {
@@ -729,8 +729,8 @@ function togglePref(key) {
   if (S.kind === 'pdf') { saveSong(); syncTransportUi(); return; }
   if (key === 'countIn') { if (!p.countIn) cancelCountIn(); applyLoop(); }
   if (key === 'metronome') {
-    S.api.metronomeVolume = p.metronome && S.source === 'synth' ? 1 : 0;
-    if (p.metronome && S.playing && S.source === 'audio') RecMetro.start(); else if (!p.metronome) RecMetro.stop();
+    if (p.metronome && S.playing) { RecMetro.report(S.api.timePosition, true); RecMetro.start(); } else if (!p.metronome) RecMetro.stop();
+    if (!$('#tempoPop').hidden) renderMetroPop();
   }
   saveSong(); syncTransportUi();
 }
@@ -1280,7 +1280,7 @@ function wireUi() {
   bpmIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); bpmIn.blur(); } if (e.key === 'Escape') { S.bpmShown = null; bpmIn.blur(); updateBpm(); } e.stopPropagation(); });
   $('#btnLoop').onclick = loopButton;
   $('#btnCountIn').onclick = () => togglePref('countIn');
-  $('#btnMetro').onclick = e => S.kind === 'pdf' ? Pdf.tempoPop(e) : togglePref('metronome');
+  $('#btnMetro').onclick = e => S.kind === 'pdf' ? Pdf.tempoPop(e) : metroPop(e);
   $('#btnSound').onclick = e => { e.stopPropagation(); toggleRecMenu(); };
 
   // selection panel

@@ -4,7 +4,7 @@ A practice player for tabs and scores that runs in your browser. No install, no 
 
 - **Guitar Pro and MusicXML**: tab and/or notation, plus a jianpu (简谱) line for numbered notation.
 - **PDF scores** (e.g. erhu jianpu): highlight, add notes, and follow along with a recording.
-- **Practice tools**: loops, speed control, count-in, metronome, sections, highlights, bar notes and fingering labels.
+- **Practice tools**: loops, speed control, count-in, a metronome with five sounds and eighth or triplet clicks, volume sliders, sections, highlights, bar notes and fingering labels.
 - **Your own recordings**: sync an MP3 to the tab and play along.
 - **Draw and customise**: annotate with a stylus; light, sepia, dark and navy themes for the whole sheet; your own colours, fonts (or upload one), sizes and spacing.
 
