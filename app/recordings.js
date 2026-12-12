@@ -297,9 +297,6 @@ function followBars(on, tl, start, k, dur, guide = null, pitch = null, seed = nu
   if (weak[0] && times.length > 1 && !weak[1]) times[0] = Math.max(0, times[1] - (ratios[0] ?? k) * tabLen(0));
   return { times, weak, fixed };
 }
-/* Auto-sync: find the bars of tl (from bar fromBar on) in the recording, by pitch, sharpened on the attacks; falls
-   back to the attacks alone for drum parts. opts: after, anchor, fromBar, fromTime (see alignByPitch), rc (reuse).
-   Returns { times, doubt, ratio, mean, how, rc }. */
 /* A bar that lasts much longer or shorter than the bars around it (against the tab) was probably misplaced, even when
    its notes seemed to match: both of its markers are marked to check. */
 function tempoJumps(times, tl, doubt) {
@@ -315,6 +312,10 @@ function tempoJumps(times, tl, doubt) {
   });
   return out;
 }
+/* Auto-sync: find the bars of tl (from bar fromBar on) in the recording, by pitch, sharpened on the attacks; falls
+   back to the attacks alone for drum parts. opts: after, anchor, fromBar, fromTime (see alignByPitch), rc (reuse),
+   how ('notes' or 'beat' to choose what is followed), before (a re-sync: the markers of the bars just before fromBar).
+   Returns { times, doubt, ratio, mean, how, rc }. */
 function autoSyncAll(wave, on, tl, opts = {}) {
   const from = opts.fromBar || 0, sub = tl.slice(from), at0 = sub[0].startMs;
   const rel = sub.map(b => ({ ...b, startMs: b.startMs - at0, endMs: b.endMs - at0 }));
@@ -348,24 +349,132 @@ function autoSyncAll(wave, on, tl, opts = {}) {
    original and its backing track, a cover played over it) are lined up on their attacks, to the millisecond; two
    performances (the original and a cover, a stem from another mix) by their notes, then each bar is put on the
    target's own attacks, bar by bar along the tab (tl: the bars in playing order, as the source's markers are).
+   The two may start at any distance apart (a longer intro, a video's talking first) and play parts differently in
+   the middle (a longer break, a part added or left out): each piece of the source is found on its own (chainPieces).
    srcW/dstW: decodeMono()s, srcOn/dstOn: their onsetEnvelope()s, times: the source's markers.
-   Returns { times, doubt, how: 'attacks' | 'notes' } or null when the two don't line up. */
+   Returns { times, doubt, seg, how: 'attacks' | 'notes' } or null when the two don't line up; seg (per bar) counts
+   up each time the target plays something the source doesn't (or leaves something out) before that bar. */
 function transferSync(srcW, srcOn, dstW, dstOn, times, tl) {
   const a = transferByAttacks(srcOn, dstOn, times);
   if (a && a.doubt.filter(Boolean).length <= times.length * 0.25) return { ...a, how: 'attacks' };
   const n = transferByNotes(srcW, dstW, dstOn, times);
   if (!n) return a ? { ...a, how: 'attacks' } : null;
-  // the bars followed on the target's attacks at its own tempo, with the copy as the guide
+  // the bars followed on the target's attacks at its own tempo, with the copy as the guide, one stretch at a time
+  // (where the target plays something else in between, the tempo can't carry over)
+  // Bars the target leaves out were squeezed in where it skips them: they stay where the copy put them (to check)
   const len = i => (tl[i].endMs - tl[i].startMs) / 1000;
-  const rs = n.times.slice(1).map((t, i) => (t - n.times[i]) / Math.max(0.1, len(i))).sort((x, y) => x - y);
-  const f = followBars(dstOn, tl, n.times[0], rs[rs.length >> 1] || 1, dstW.dur, n.times);
-  // to check: a quiet bar where the copy found no clear attack either, a bar put back, a sudden change of tempo
-  return { times: f.times, doubt: tempoJumps(f.times, tl, f.weak.map((w, i) => (w && n.doubt[i] !== false) || !!f.fixed[i])), how: 'notes' };
+  const out = [], weak = [], fixed = [], start = [];
+  for (let i0 = 0; i0 < n.times.length;) {
+    if (n.squeezed[i0]) { out.push(n.times[i0]); weak.push(true); fixed.push(true); start.push(false); i0++; continue; }
+    let i1 = i0 + 1; while (i1 < n.times.length && n.seg[i1] === n.seg[i0] && !n.squeezed[i1]) i1++;
+    const g = n.times.slice(i0, i1);
+    const rs = g.slice(1).map((t, j) => (t - g[j]) / Math.max(0.1, len(i0 + j))).sort((x, y) => x - y);
+    const t0 = out.length ? Math.max(g[0], out[out.length - 1] + 0.2) : g[0];
+    const f = followBars(dstOn, tl.slice(i0, i1), t0, rs[rs.length >> 1] || 1, dstW.dur, g);
+    f.times.forEach((t, j) => { out.push(t); weak.push(f.weak[j]); fixed.push(!!f.fixed[j]); start.push(i0 > 0 && j === 0 && n.seg[i0] !== n.seg[i0 - 1]); });
+    if (f.times.length < i1 - i0) break; // the recording ended
+    i0 = i1;
+  }
+  // to check: a quiet bar where the copy found no clear attack either, a bar put back, a sudden change of tempo, and
+  // the first bar after something the target plays differently
+  const doubt = tempoJumps(out, tl, weak.map((w, i) => (w && n.doubt[i] !== false) || fixed[i] || start[i]));
+  return { times: out, doubt, seg: n.seg.slice(0, out.length), how: 'notes' };
+}
+/* The pieces of the source found in the target, kept where they make one story: in the target's order, at the same
+   lag from piece to piece unless the target plays something in between (a longer intro or break, an added part) or
+   leaves something out, which costs a little, so a repeated chorus is matched with its own place, not another's.
+   pieces: [{ s (a time in the source), cands: [{ d (where it may be in the target), z (how clearly it matched there,
+   in standard deviations above the target's average) }] }]; minZ: the least z a place needs to count. Returns the pieces kept: [{ s, d, seg }], in order, seg
+   counting up at each change of lag. */
+function chainPieces(pieces, minZ) {
+  const JUMP = 3, SKIP = 1;
+  const lagChange = (x, y) => Math.abs((y.d - x.d) - (y.s - x.s)) > Math.max(1, 0.05 * (y.s - x.s));
+  const st = pieces.map(p => p.cands.map(() => null));
+  let top = null;
+  pieces.forEach((p, pi) => p.cands.forEach((c, ci) => {
+    if (c.z < minZ) return;
+    let v = c.z, from = null; // a story may start at any piece
+    for (let q = Math.max(0, pi - 8); q < pi; q++) pieces[q].cands.forEach((e, ei) => {
+      const prev = st[q][ei]; if (!prev) return;
+      if (c.d - e.d < 0.25 * (p.s - pieces[q].s)) return; // in the target's order
+      const val = prev.v + c.z - (lagChange({ s: pieces[q].s, d: e.d }, { s: p.s, d: c.d }) ? JUMP : 0) - SKIP * (pi - q - 1);
+      if (val > v) { v = val; from = [q, ei]; }
+    });
+    st[pi][ci] = { v, from };
+    if (!top || v > top.v) top = { v, at: [pi, ci] };
+  }));
+  const out = [];
+  for (let at = top?.at; at; at = st[at[0]][at[1]].from) out.unshift({ s: pieces[at[0]].s, d: pieces[at[0]].cands[at[1]].d });
+  out.forEach((x, i) => { x.seg = i && lagChange(out[i - 1], x) ? out[i - 1].seg + 1 : i ? out[i - 1].seg : 0; });
+  // a piece can be placed a little off (a riff that repeats within a second): each one's lag is the middle one of its
+  // own and its two neighbours' either side, in the same stretch
+  const lags = out.map(x => x.d - x.s);
+  out.forEach((x, i) => {
+    const near = [];
+    for (let j = Math.max(0, i - 2); j <= Math.min(out.length - 1, i + 2); j++) if (out[j].seg === x.seg) near.push(lags[j]);
+    near.sort((p, q) => p - q);
+    x.d = x.s + near[near.length >> 1];
+  });
+  return out;
+}
+/* Where source time t should be in the target, from the chain: between two pieces at the same lag, in proportion;
+   where the lag changes between them, either (both are returned: the bar's own match decides); before the first and
+   after the last, at the nearest piece's lag and rate. Returns [{ d, r (rate there), seg }]. */
+function chainAt(chain, t) {
+  let j = 0; while (j < chain.length && chain[j].s <= t) j++;
+  const rate = (x, y) => x && y && x.seg === y.seg && y.s > x.s ? clamp((y.d - x.d) / (y.s - x.s), 0.9, 1.1) : null;
+  const rateAt = i => rate(chain[i - 1], chain[i]) ?? rate(chain[i], chain[i + 1]) ?? 1;
+  const a = chain[j - 1], b = chain[j];
+  if (!a) return [{ d: b.d - (b.s - t) * rateAt(0), r: rateAt(0), seg: b.seg }];
+  if (!b) return [{ d: a.d + (t - a.s) * rateAt(j - 1), r: rateAt(j - 1), seg: a.seg }];
+  if (a.seg === b.seg) { const r = (b.d - a.d) / (b.s - a.s); return [{ d: a.d + (t - a.s) * r, r: clamp(r, 0.9, 1.1), seg: a.seg }]; }
+  return [{ d: a.d + (t - a.s) * rateAt(j - 1), r: rateAt(j - 1), seg: a.seg }, { d: b.d - (b.s - t) * rateAt(j), r: rateAt(j), seg: b.seg }];
+}
+/* Each piece's likely places in the target: its own best few, and its best near each lag (target − source) that many
+   pieces agree on, since a piece can match a passage elsewhere as well as its own place (the same chords in an intro,
+   a chorus that comes back). vals: per piece { a0 (its first frame), val (its score at each target frame, -1 where
+   it can't tell) }; apart: frames between two places; bin: frames of lag that count as one when voting, or 0 for
+   only each piece's own best three (two recordings of one track: there a piece's own place stands out). Returns per piece [{ j (target frame), z (standard deviations above the piece's average score) }]. */
+function pieceCands(vals, apart, bin) {
+  const stats = vals.map(({ val }) => {
+    let s = 0, ss = 0, n = 0;
+    for (const v of val) if (v > -1) { s += v; ss += v * v; n++; }
+    const mean = n ? s / n : 0;
+    return { n, mean, sd: Math.sqrt(Math.max(1e-12, n ? ss / n - mean * mean : 0)) };
+  });
+  const z = (i, j) => (vals[i].val[j] - stats[i].mean) / stats[i].sd;
+  const tops = vals.map(({ val }, i) => {
+    if (stats[i].n < 10) return [];
+    const out = [], order = [...val.keys()].filter(j => val[j] > -1).sort((x, y) => val[y] - val[x]);
+    for (const j of order) {
+      if (out.length >= 6) break;
+      if (!out.some(o => Math.abs(o.j - j) < apart)) out.push({ j, z: z(i, j) });
+    }
+    return out;
+  });
+  if (!bin) return tops.map(t => t.slice(0, 3));
+  const votes = new Map();
+  tops.forEach((t, i) => t.forEach(c => { if (c.z >= 2) { const b = Math.round((c.j - vals[i].a0) / bin); votes.set(b, (votes.get(b) || 0) + c.z); } }));
+  const around = b => (votes.get(b - 1) || 0) + (votes.get(b) || 0) + (votes.get(b + 1) || 0), lags = [];
+  for (const b of [...votes.keys()].sort((x, y) => around(y) - around(x))) {
+    if (lags.length >= 3) break;
+    if (!lags.some(l => Math.abs(l - b) < 3)) lags.push(b);
+  }
+  return vals.map(({ a0, val }, i) => {
+    const out = tops[i].slice(0, 4);
+    if (stats[i].n < 10) return out;
+    for (const b of lags) {
+      let bj = -1;
+      for (let j = Math.max(0, a0 + Math.round((b - 1.5) * bin)); j <= Math.min(val.length - 1, a0 + Math.round((b + 1.5) * bin)); j++) if (val[j] > -1 && (bj < 0 || val[j] > val[bj])) bj = j;
+      if (bj >= 0 && !out.some(o => Math.abs(o.j - bj) < apart / 2)) out.push({ j: bj, z: z(i, bj) });
+    }
+    return out;
+  });
 }
 function transferByNotes(srcW, dstW, dstOn, times) {
+  if (!times.length) return null;
   const hop = 0.1;
   const A = recordingChroma(srcW.data, srcW.sr, hop), B = recordingChroma(dstW.data, dstW.sr, hop);
-  const i0 = Math.max(0, Math.floor((times[0] - 4) / hop)), i1 = Math.min(A.n, Math.ceil((times[times.length - 1] + 4) / hop));
   // how alike the notes are with the source's frames i (from a to b, every st) heard at o + k * t in the target
   // (in-between target frames blended)
   const like = (a, b, st, o, k) => {
@@ -379,35 +488,75 @@ function transferByNotes(srcW, dstW, dstOn, times) {
     }
     return c > (b - a) / st / 3 ? s / c : 0;
   };
-  // 1. one start and tempo for the whole song: target = o + k * source
-  let best = { v: 0 }, second = 0;
-  for (let k = 0.97; k <= 1.0301; k += 0.0025) for (let o = -60; o <= 60; o += 0.3) {
-    const v = like(i0, i1, 4, o, k);
-    if (v > best.v) { if (best.o == null || Math.abs(o - best.o) > 1.5) second = Math.max(second, best.v); best = { v, o, k }; }
-    else if (Math.abs(o - best.o) > 1.5 && v > second) second = v;
+  // 1. pieces of 12 s of the source, every 6 s, each looked for anywhere in the target, on half-second frames first
+  const P = 5, cs = hop * P;
+  const coarse = X => {
+    const n = Math.floor(X.n / P), ch = new Float32Array(n * 12), quiet = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      let c = 0, s = 0;
+      for (let f = i * P; f < i * P + P; f++) if (!X.quiet[f]) { c++; for (let q = 0; q < 12; q++) ch[i * 12 + q] += X.ch[f * 12 + q]; }
+      for (let q = 0; q < 12; q++) s += ch[i * 12 + q] ** 2;
+      s = Math.sqrt(s);
+      if (c < 2 || s < 1e-6) { quiet[i] = 1; ch.fill(0, i * 12, i * 12 + 12); } else for (let q = 0; q < 12; q++) ch[i * 12 + q] /= s;
+    }
+    return { ch, quiet, n };
+  };
+  const ca = coarse(A), cb = coarse(B), L = Math.round(12 / cs), vals = [];
+  const end = Math.min(srcW.dur - 1, times[times.length - 1] + 6);
+  for (let s = Math.max(0, times[0] - 3); s + 6 <= end; s += 6) {
+    const a0 = Math.round(s / cs), a1 = Math.min(ca.n, a0 + L), val = new Float32Array(Math.max(0, cb.n - 4)).fill(-1);
+    let heard = 0; for (let i = a0; i < a1; i++) if (!ca.quiet[i]) heard++;
+    if (heard < L / 3) continue; // a rest: nothing to find
+    for (let j = 0; j < val.length; j++) {
+      let v = 0, c = 0;
+      for (let i = a0; i < a1; i++) {
+        const y = j + i - a0; if (y >= cb.n) break;
+        if (ca.quiet[i] || cb.quiet[y]) continue;
+        let d = 0; for (let q = 0; q < 12; q++) d += ca.ch[i * 12 + q] * cb.ch[y * 12 + q];
+        v += d; c++;
+      }
+      if (c >= heard / 2) val[j] = v / c;
+    }
+    vals.push({ s, a0, val });
   }
-  if (best.v - second < 0.05) return null; // no start stands out: not the same song, or too different
-  for (let k = best.k - 0.0025; k <= best.k + 0.0026; k += 0.0005) for (let o = best.o - 0.4; o <= best.o + 0.4; o += 0.05) {
-    const v = like(i0, i1, 1, o, k); if (v > best.v) best = { ...best, v, o, k };
-  }
+  // each place closely, on the 0.1 s frames: the lag (target − source) within ±0.5 s
+  const pieces = pieceCands(vals, Math.round(3 / cs), Math.round(2 / cs)).map((cs_, i) => {
+    const { s, a0 } = vals[i], f0 = Math.round(s / hop), f1 = Math.min(A.n, f0 + Math.round(12 / hop));
+    return { s: s + 6, cands: cs_.map(({ j, z }) => {
+      let bo = (j - a0) * cs, bv = -1;
+      for (let o = bo - 0.5; o <= bo + 0.5001; o += 0.05) { const v = like(f0, f1, 1, o, 1); if (v > bv) { bv = v; bo = o; } }
+      return { d: s + 6 + bo, z };
+    }) };
+  });
+  const chain = chainPieces(pieces, 1.5); // notes match loosely (a bass line against a whole band)
+  // most of the source has to be found in one story (a part left out still leaves most of it): else not the same song,
+  // or too different (where two unrelated recordings meet, a few pieces line up by chance, rarely half of them)
+  if (chain.length < Math.max(2, pieces.length * 0.6)) return null;
   // 2. each bar: the notes from 3 s before to 5 s after it, lined up within ±0.6 s, following any drift; then put on
   // the target's own attack where there is a clear one
-  const out = [], doubt = [];
-  let drift = 0, last = -1;
+  const out = [], doubt = [], seg = [], squeezed = [];
+  let drift = 0, last = -1, lastSeg = null;
   for (const t of times) {
     const a = Math.max(0, Math.round((t - 3) / hop)), b = Math.min(A.n, Math.round((t + 5) / hop));
-    let bv = -1, bd = 0, sum = 0, n = 0;
-    for (let d = -0.6; d <= 0.6001; d += 0.025) { const v = like(a, b, 1, best.o + drift + d, best.k); sum += v; n++; if (v > bv) { bv = v; bd = d; } }
-    let sure = bv - sum / n > 0.03;
-    if (sure) drift += 0.5 * bd;
-    let d = best.o + drift + best.k * t;
-    if (sure) d = best.o + (drift - 0.5 * bd) + bd + best.k * t;
+    let pick = null;
+    for (const c of chainAt(chain, t)) {
+      if (lastSeg != null && c.seg < lastSeg) continue; // never back to an earlier stretch
+      const dr = c.seg === lastSeg ? drift : 0, o = c.d - c.r * t + dr;
+      let bv = -1, bd = 0, sum = 0, n = 0;
+      for (let d = -0.6; d <= 0.6001; d += 0.025) { const v = like(a, b, 1, o + d, c.r); sum += v; n++; if (v > bv) { bv = v; bd = d; } }
+      if (!pick || bv > pick.bv) pick = { c, o, bv, bd, mean: sum / n, dr };
+    }
+    let sure = pick.bv - pick.mean > 0.03;
+    drift = pick.dr + (sure ? 0.5 * pick.bd : 0);
+    let d = pick.o + (sure ? pick.bd : 0) + pick.c.r * t;
     const snapped = snapToOnset(dstOn, d);
     if (snapped !== d) d = snapped; else sure = false; // no clear attack where the bar should start
-    if (d <= last + 0.2) { d = last + 0.2; sure = false; }
-    out.push(d); doubt.push(!sure); last = d;
+    const squeeze = d <= last + 0.2;
+    if (squeeze) { d = last + 0.2; sure = false; }
+    if (lastSeg != null && pick.c.seg !== lastSeg) sure = false; // the target plays something else just before
+    out.push(d); doubt.push(!sure); seg.push(pick.c.seg); squeezed.push(squeeze); last = d; lastSeg = pick.c.seg;
   }
-  return { times: out, doubt, rate: best.k, offset: best.o };
+  return { times: out, doubt, seg, squeezed };
 }
 function transferByAttacks(src, dst, times) {
   if (!times.length) return null;
@@ -422,40 +571,39 @@ function transferByAttacks(src, dst, times) {
     const va = saa - sa * sa / n, vb = sbb - sb * sb / n;
     return va > 1e-9 && vb > 1e-9 ? (sab - sa * sb / n) / Math.sqrt(va * vb) : -1;
   };
-  // 1. stretches of 12 s around every few markers, found anywhere in the target
-  const L = Math.round(12 / cs), anchors = [], every = Math.max(1, Math.floor(times.length / 12));
-  for (let i = 0; i < times.length; i += every) {
-    const a0 = Math.round(times[i] / cs) - Math.round(L / 3); if (a0 < 0 || a0 + L > sc.length) continue;
-    let best = -1, bo = 0, second = -1;
-    for (let b0 = 0; b0 + L <= dc.length; b0++) { const v = ncc(sc, a0, dc, b0, L); if (v > best) { if (Math.abs(b0 - bo) > 4) second = Math.max(second, best); best = v; bo = b0; } else if (Math.abs(b0 - bo) > 4 && v > second) second = v; }
-    if (best > 0.35 && best - second > 0.05) anchors.push([times[i], times[i] + (bo - a0) * cs]);
+  // 1. stretches of 12 s every 8 s, each found anywhere in the target; kept where they make one story (chainPieces)
+  const L = Math.round(12 / cs), vals = [];
+  for (let s = Math.max(0, times[0] - 4); s <= times[times.length - 1] + 4; s += 8) {
+    const a0 = Math.round(s / cs); if (a0 + L > sc.length) break;
+    const val = new Float32Array(Math.max(0, dc.length - L + 1));
+    for (let b0 = 0; b0 < val.length; b0++) val[b0] = ncc(sc, a0, dc, b0, L);
+    vals.push({ s, a0, val });
   }
-  if (anchors.length < 2) return null;
-  // the straight line most stretches agree on: target = a + b * source
-  let fit = null;
-  for (let x = 0; x < anchors.length; x++) for (let y = x; y < anchors.length; y++) {
-    const [s1, d1] = anchors[x], [s2, d2] = anchors[y];
-    const b = y === x || Math.abs(s2 - s1) < 5 ? 1 : (d2 - d1) / (s2 - s1); if (b < 0.85 || b > 1.15) continue;
-    const a = d1 - b * s1, inl = anchors.filter(([s, d]) => Math.abs(a + b * s - d) < 0.25).length;
-    if (!fit || inl > fit.inl) fit = { a, b, inl };
-  }
-  if (!fit || fit.inl < Math.max(2, anchors.length * 0.5)) return null;
+  const pieces = pieceCands(vals, Math.round(3 / cs), 0).map((cs_, i) => ({
+    s: vals[i].s + 6, cands: cs_.filter(c => vals[i].val[c.j] > 0.3).map(({ j, z }) => ({ d: vals[i].s + 6 + (j - vals[i].a0) * cs, z })) }));
+  const chain = chainPieces(pieces, 3); // attacks of one track match sharply; of two different ones, only by chance
+  if (chain.length < Math.max(2, pieces.length * 0.6)) return null; // (as with the notes)
   // 2. each bar: the attacks from a second before it to three after, lined up within ±0.35 s of where it should be
   const se = src.smooth, de = dst.smooth, span = Math.round(0.35 / step), pre = Math.round(1 / step), len = Math.round(4 / step);
-  const out = [], doubt = [];
-  let drift = 0, last = null;
+  const out = [], doubt = [], seg = [];
+  let drift = 0, last = null, lastSeg = null;
   for (let i = 0; i < times.length; i++) {
-    const pred = fit.a + fit.b * times[i] + drift;
-    const a0 = src.frame(times[i]) - pre, b0 = dst.frame(pred) - pre;
-    let best = -1, bl = 0;
-    if (a0 >= 0 && a0 + len < src.n) for (let l = -span; l <= span; l++) { const v = ncc(se, a0, de, b0 + l, len) - Math.abs(l) * 0.0004; if (v > best) { best = v; bl = l; } }
-    let t = pred + bl * step, sure = best > 0.3;
-    if (!sure) t = pred;
-    else drift += 0.5 * (t - (fit.a + fit.b * times[i]) - drift);
-    if (last != null && t <= last + 0.2) { t = Math.max(pred, last + 0.2); sure = false; }
-    out.push(t); doubt.push(!sure); last = t;
+    const a0 = src.frame(times[i]) - pre;
+    let pick = null;
+    for (const c of chainAt(chain, times[i])) {
+      if (lastSeg != null && c.seg < lastSeg) continue;
+      const dr = c.seg === lastSeg ? drift : 0, pred = c.d + dr, b0 = dst.frame(pred) - pre;
+      let best = -1, bl = 0;
+      if (a0 >= 0 && a0 + len < src.n) for (let l = -span; l <= span; l++) { const v = ncc(se, a0, de, b0 + l, len) - Math.abs(l) * 0.0004; if (v > best) { best = v; bl = l; } }
+      if (!pick || best > pick.best) pick = { c, pred, dr, best, bl };
+    }
+    let t = pick.pred + pick.bl * step, sure = pick.best > 0.3;
+    if (!sure) { t = pick.pred; drift = pick.dr; } else drift = t - pick.c.d;
+    if (last != null && t <= last + 0.2) { t = Math.max(pick.pred, last + 0.2); sure = false; }
+    if (lastSeg != null && pick.c.seg !== lastSeg) sure = false;
+    out.push(t); doubt.push(!sure); seg.push(pick.c.seg); last = t; lastSeg = pick.c.seg;
   }
-  return { times: out, doubt, rate: fit.b, offset: fit.a };
+  return { times: out, doubt, seg };
 }
 /* A recording's sound as one channel at 11025 Hz, for the analysis: { data, sr, dur }. */
 async function decodeMono(bytes) {
@@ -584,6 +732,15 @@ async function openSync() {
   const okBtn = h('button', { class: 'btn', title: 'The bar being checked is right: it stops being orange (Enter)' }, '✓ It’s right');
   const resyncBtn = h('button', { class: 'btn', title: 'After moving a marker: find the bars after it again, following on from where you put it' });
   const repeatsRow = h('div', { class: 'sync-repeats' });
+  // what Auto-sync follows (kept with the recording's sync)
+  const howSel = h('select', { class: 'btn', 'aria-label': 'What Auto-sync follows', title: 'Automatic follows the tab’s notes, or the beat when they aren’t in the recording (a backing track without this part). Choose one yourself if it picked wrong.' },
+    h('option', { value: 'auto' }, 'Follow: automatic'), h('option', { value: 'notes' }, 'Follow: the notes'), h('option', { value: 'beat' }, 'Follow: the beat'));
+  howSel.value = ['notes', 'beat'].includes(rec.sync?.method) ? rec.sync.method : 'auto';
+  const how = () => howSel.value === 'auto' ? undefined : howSel.value;
+  // copy the markers of another recording of this song that is already synced
+  const others = (rec.recordings || []).filter(r => r.id !== rec.recId && r.sync?.points?.length);
+  const copySel = h('select', { class: 'btn', 'aria-label': 'Recording to copy the markers from' }, ...others.map(r => h('option', { value: r.id }, recLabel(r.name))));
+  const copyBtn = h('button', { class: 'btn', title: 'Put this recording’s markers where that recording’s are, found by its sound: any intro length, and parts played differently in the middle are found too' }, 'Copy');
   const refresh = () => {
     if (doubt.length !== taps.length) doubt = taps.map((_, i) => !!doubt[i]);
     tapBtn.innerHTML = '';
@@ -678,7 +835,7 @@ async function openSync() {
   };
   const autoSync = () => busy(autoBtn, 'Listening…', () => {
     const anchor = taps.length && (introEnd == null || taps[0] >= introEnd - 0.5) ? taps[0] : null;
-    const opts = { anchor, after: introEnd };
+    const opts = { anchor, after: introEnd, how: how() };
     remember();
     // repeats the recording seems to play only once
     const had = skips.join();
@@ -690,17 +847,67 @@ async function openSync() {
     view.start = Math.max(0, taps[0] - 1);
     const bpm = Math.round((S.score.tempo || 120) / (r.ratio || 1)), nd = doubt.filter(Boolean).length;
     const skipped = skips.join() !== had ? ` It seems to play ${plainRepeats().filter(x => skips.includes(x.end)).map(x => `bars ${x.start + 1}–${x.end + 1}`).join(' and ')} only once (change it under step 2).` : '';
-    autoNote.textContent = `Found ${taps.length} bars from ${fmtTimeFine(taps[0])}, about ${bpm} BPM` + (r.how === 'beat' ? ', from the beat (no notes to follow).'
-      : r.how === 'backing' ? ', from the beat: the tab’s notes aren’t clearly in this recording (a backing track without this part?).' : '.');
+    autoNote.textContent = `Found ${taps.length} bars from ${fmtTimeFine(taps[0])}, about ${bpm} BPM` + (r.how === 'pitch' ? '.'
+      : opts.how === 'beat' ? ', following the beat.' : r.how === 'beat' ? ', from the beat (no notes to follow).'
+        : ', from the beat: the tab’s notes aren’t clearly in this recording (a backing track without this part?). Wrong? Choose Follow: the notes.');
     toast(`Placed ${taps.length} bar markers, bar 1 at ${fmtTimeFine(taps[0])}.` + skipped + (nd ? ` ${nd} to check (orange): step 3.` : ' Play it to check.') +
       (anchor != null || introEnd != null ? '' : ' Wrong start? Mark the intro in step 1 and auto-sync again.'));
   });
   const autoBtn = h('button', { class: 'btn primary', onclick: autoSync, title: 'Find every bar in the recording by its notes (A)' }, 'Auto-sync');
+  const copyFrom = async () => {
+    const src = others.find(r => r.id === copySel.value); if (!src) return;
+    if (!onsets) { toast(wave ? 'Still reading the recording…' : 'This recording could not be read, so its markers can’t be copied.', !wave); return; }
+    const was = copyBtn.textContent, name = recLabel(src.name);
+    copyBtn.disabled = autoBtn.disabled = true; copyBtn.textContent = 'Reading…';
+    try {
+      const sa = await DB.getAudio(src.key);
+      if (!sa) throw new Error(`the file of “${name}” is missing`);
+      const sw = await decodeMono(sa.data);
+      copyBtn.textContent = 'Listening…'; await new Promise(r => setTimeout(r, 30));
+      const sOn = onsetEnvelope(sw.data, sw.sr);
+      // its markers, along its own bar order (the repeats it plays)
+      const sSkips = src.sync.skips || [];
+      let sOrder; applyRepeatSkips(sSkips);
+      try { sOrder = playbackTimeline(); } finally { applyRepeatSkips(skips); }
+      const at = new Map(src.sync.points.map(p => [`${p.barIndex}/${p.barOccurence}`, p.millisecondOffset / 1000]));
+      const sTimes = [];
+      for (const o of sOrder) { const t = at.get(`${o.index}/${o.occ}`); if (t == null) break; sTimes.push(t); }
+      if (sTimes.length < 2) { toast(`“${name}” has too few markers to copy.`, true); return; }
+      const r = transferSync(sw, sOn, wave, onsets, sTimes, sOrder.slice(0, sTimes.length));
+      if (!r) { toast(`Couldn’t find “${name}” in this recording: they don’t seem to share a part to go by. Use Auto-sync instead.`, true); return; }
+      remember();
+      // this recording plays the repeats as that one does
+      if (skips.join() !== sSkips.join()) { skips = [...sSkips]; skipsByHand = true; applyRepeatSkips(skips); readOrder(); }
+      let n = 0; while (n < r.times.length && n < order.length && r.times[n] < wave.dur) n++;
+      taps = r.times.slice(0, n); doubt = r.doubt.slice(0, n);
+      // that one has fewer markers than this has bars: the rest are found by auto-sync, following on from the last
+      let more = 0;
+      if (n < order.length && n >= 2 && taps[n - 1] < wave.dur - 2) {
+        const k = n - 1, rr = autoSyncAll(wave, onsets, order, { fromBar: k, fromTime: taps[k], before: taps.slice(Math.max(0, k - 4), k), rc, how: how() });
+        if (rr.rc) rc = rr.rc;
+        const rest = rr.times.slice(1).filter(t => t < wave.dur && t > taps[k]).slice(0, order.length - n);
+        taps = [...taps, ...rest]; doubt = [...doubt, ...rr.doubt.slice(1, 1 + rest.length)];
+        if (rest.length) doubt[n] = true;
+        more = rest.length;
+      }
+      moved = null; checking = -1;
+      view.start = Math.max(0, taps[0] - 1);
+      const lag = taps[0] - sTimes[0], parts = r.seg ? r.seg[Math.min(r.seg.length, n) - 1] : 0, nd = doubt.filter(Boolean).length;
+      autoNote.textContent = `Copied ${n} markers from “${name}” by its ${r.how === 'attacks' ? 'attacks (the same track)' : 'notes'}: bar 1 at ${fmtTimeFine(taps[0])}` +
+        (Math.abs(lag) >= 0.5 ? `, ${Math.abs(lag).toFixed(1)} s ${lag > 0 ? 'later' : 'earlier'} than there` : '') +
+        (parts ? `; ${parts === 1 ? 'one place' : `${parts} places`} where this one plays something else (orange)` : '') +
+        (more ? `; ${more} more bars found by auto-sync` : '') + '.';
+      toast(`Copied the markers from “${name}”.` + (nd ? ` ${nd} to check (orange): step 3.` : ' Play it to check.'));
+    } catch (e) { console.error(e); toast('Copying failed: ' + e.message, true); }
+    finally { copyBtn.disabled = autoBtn.disabled = false; copyBtn.textContent = was; refresh(); }
+  };
+  copyBtn.onclick = copyFrom;
   // re-sync: the bars after the moved marker, following on from where it is now
   resyncBtn.onclick = () => busy(resyncBtn, 'Listening…', () => {
     const k = moved; if (k == null) return;
     remember();
-    const r = autoSyncAll(wave, onsets, order, { fromBar: k, fromTime: taps[k], rc });
+    // the bars before the marker set the tempo it follows on at, so one odd bar doesn't throw the rest
+    const r = autoSyncAll(wave, onsets, order, { fromBar: k, fromTime: taps[k], before: taps.slice(Math.max(0, k - 4), k), rc, how: how() });
     if (r.rc) rc = r.rc;
     const rest = r.times.slice(1).filter(t => t < wave.dur && t > taps[k]);
     taps = [...taps.slice(0, k + 1), ...rest].slice(0, order.length);
@@ -880,7 +1087,7 @@ async function openSync() {
   };
 
   const save = async () => {
-    rec.sync = { fit, introEnd, skips, points: taps.map((t, k) => ({ barIndex: order[k].index, barOccurence: order[k].occ, barPosition: 0, millisecondOffset: Math.round(t * 1000) })) };
+    rec.sync = { fit, introEnd, skips, ...(how() ? { method: how() } : {}), points: taps.map((t, k) => ({ barIndex: order[k].index, barOccurence: order[k].occ, barPosition: 0, millisecondOffset: Math.round(t * 1000) })) };
     saveSong();
     Modal.close();
     await setSource('audio');
@@ -911,7 +1118,8 @@ async function openSync() {
       h('div', { class: 'wave-tools' }, introBtn,
         h('button', { class: 'btn', onclick: bar1Here, title: 'Put bar 1 exactly at the red playhead (B); other markers move with it' }, 'Bar 1 starts here'))),
     step(2, 'Auto-sync',
-      h('div', { class: 'wave-tools' }, autoBtn, autoNote),
+      h('div', { class: 'wave-tools' }, autoBtn, howSel, autoNote),
+      others.length ? h('div', { class: 'wave-tools' }, h('span', { class: 'small muted' }, 'Or copy the markers from'), copySel, copyBtn) : null,
       repeatsRow),
     step(3, 'Check',
       checkNote,
