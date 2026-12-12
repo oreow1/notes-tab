@@ -128,3 +128,59 @@ function drawJianpuMarks(ov) {
   }
   if (svg.childNodes.length) ov.append(svg);
 }
+
+/* alphaTab draws a grace note's number beside the note it leads into, at almost full size; jianpu writes it small,
+   at the top left of that note, with a small slur from it into the note (played in one bow). Each grace number on
+   the jianpu line is shrunk and moved there with its octave dots, once per drawing: alphaTab draws the sheet in
+   pieces as it scrolls into view, so this runs again whenever a piece is added. Several grace notes in a row sit
+   side by side, the last one next to the note, the slur from the first. */
+const JP_GRACE_SIZE = 0.7; // of the note's number, where there's room
+function raiseGraceNumbers() {
+  if (S.kind !== 'tab' || !S.score || jianpuMode() === 'off') return;
+  const st = S.score.tracks[S.trackIdx]?.staves[0]; if (!st || st.isPercussion) return;
+  const host = $('#at');
+  const fontPx = t => +(/font:\s*([\d.]+)px/.exec(t.getAttribute('style') || '')?.[1] || 0);
+  // the number on the jianpu line: a group whose text is a jianpu digit (on the staff a beat's group draws glyphs)
+  const numberText = g => { const t = g?.querySelector(':scope > text'); return t && /^[0-7]$/.test(t.textContent.trim()) && fontPx(t) ? t : null; };
+  for (const bar of st.bars) for (const v of bar.voices) {
+    const beats = v.beats;
+    for (let i = 0; i < beats.length; i++) {
+      if (!beats[i].graceType) continue;
+      let j = i; while (j < beats.length && beats[j].graceType) j++;
+      const run = beats.slice(i, j), main = beats[j] || run[run.length - 1].nextBeat; i = j - 1;
+      if (!main) continue;
+      for (const mg of host.querySelectorAll(`.at-surface g.b${main.id}`)) {
+        const mt = numberText(mg); if (!mt) continue;
+        const svg = mg.ownerSVGElement, Fm = fontPx(mt), mx = +mt.getAttribute('x'), my = +mt.getAttribute('y');
+        // the number of a beat on this line (with the staff shown too, the beat also has a group on the staff)
+        const onLine = b => [...svg.querySelectorAll(`g.b${b.id}`)].map(numberText).find(t => t && Math.abs(+t.getAttribute('y') - my) < Fm);
+        // the room before the note: up to the number before it on this line, else a little past where alphaTab put
+        // the first grace number (the barline)
+        const prevT = run[0].previousBeat && !run[0].previousBeat.graceType ? onLine(run[0].previousBeat) : null;
+        const firstT = onLine(run[0]); if (!firstT) continue;
+        const limit = prevT ? +prevT.getAttribute('x') + 0.62 * fontPx(prevT) + 0.2 * Fm : +firstT.getAttribute('x') - 0.15 * Fm;
+        // as big as fits, with a little space before the note: 70% of the note's number, down to 55% where it's tight
+        let size = JP_GRACE_SIZE, gap = 0.2 * Fm;
+        const left = () => mx - gap - run.length * 0.58 * size * Fm;
+        if (left() < limit) gap = 0.1 * Fm;
+        while (left() < limit && size > 0.55) size -= 0.05;
+        run.forEach((gbeat, q) => {
+          const t = onLine(gbeat), g = t?.parentNode;
+          if (!t || g.dataset.jg) return;
+          const Fg = fontPx(t), s = size * Fm / Fg, gw = 0.58 * Fg * s; // a digit is about 0.56 em wide
+          // side by side, the last one next to the note, its middle a little above the note's top
+          const X = mx - gap - (run.length - q) * gw, Y = my - 0.5 * Fm; // left edge and middle of the small number
+          const gx = +t.getAttribute('x'), gy = +t.getAttribute('y');
+          g.setAttribute('transform', `translate(${X - s * gx} ${Y - s * gy}) scale(${s})`);
+          g.dataset.jg = '1';
+          // the slur: from under the first small number, curving down into the note's left side
+          if (q === 0) {
+            const x1 = X + 0.45 * gw, y1 = Y + 0.33 * Fm, x2 = mx + 0.14 * Fm, y2 = my + 0.04 * Fm;
+            const cx = (x1 + x2) / 2 - 0.04 * Fm, cy = Math.max(y1, y2) + 0.3 * Fm, th = 0.065 * Fm;
+            mg.append(jpSvg('path', { d: `M${x1} ${y1} Q${cx} ${cy} ${x2} ${y2} Q${cx} ${cy - 2 * th} ${x1} ${y1}Z`, fill: mt.getAttribute('fill') || 'currentColor', class: 'jp-grace-slur' }));
+          }
+        });
+      }
+    }
+  }
+}

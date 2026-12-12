@@ -71,7 +71,7 @@ const GUIDE = [
       <li><b>Add</b> puts a numbered-notation line (with octave dots, underlines and dashes) under the staff. <b>Only</b> shows just the jianpu. <b>Off</b> hides it.</li>
     </ol>
     <p class="g-tip">In <b>Only</b>, the jianpu line carries everything: slurs right over the numbers, staccato and accents over them, bowing (拉 ⊓ / 推 V) and fermatas in a row above the line, and the finger labels on top. With <b>Add</b>, the staff shows the bowing and the jianpu line gets the slurs. Each song remembers its own choice; a labels file with <code>"jianpu": "only"</code> (or <code>"add"</code>) turns it on for that song.</p>
-    <p class="g-tip"><b>View ▾ → Join empty bars</b> draws a run of bars where the part rests (a long intro or interlude) as one bar with a count. It only changes the drawing: playback is the same, and while editing every bar shows so you can click it.</p>`],
+    <p class="g-tip"><b>View ▾ → Join empty bars</b> draws a run of bars where the part rests (a long intro or interlude) as one bar with a count. It is on for every song; turn it off there to see each bar. It only changes the drawing: playback is the same, and while editing every bar shows so you can click it.</p>`],
 
   ['finger', 'Fingering labels', `
     <ol>

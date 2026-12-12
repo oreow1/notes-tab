@@ -62,12 +62,13 @@ function wireApi() {
   const api = S.api;
   api.scoreLoaded.on(score => { S.score = score; });
   api.renderStarted.on(() => { $('#loading').hidden = false; });
-  api.postRenderFinished.on(() => { $('#loading').hidden = true; shrinkTimeSigs(); linkifyScore(); applyLoop(); drawOverlay(); drawInk(); S.renderSeq++; });
-  // alphaTab adds lines to the page lazily as you scroll: shrink their time signatures (and link web addresses) too
+  api.postRenderFinished.on(() => { $('#loading').hidden = true; shrinkTimeSigs(); raiseGraceNumbers(); linkifyScore(); applyLoop(); drawOverlay(); drawInk(); S.renderSeq++; });
+  // alphaTab adds lines to the page lazily as you scroll: shrink their time signatures, put their grace notes small at
+  // the top left of their note (jianpu.js), and link web addresses, too
   let tsTimer = 0;
   new MutationObserver(muts => {
     if (!muts.some(m => m.target.closest?.('.at-surface'))) return; // ignore the overlay redrawing
-    clearTimeout(tsTimer); tsTimer = setTimeout(() => { shrinkTimeSigs(); linkifyScore(); }, 30);
+    clearTimeout(tsTimer); tsTimer = setTimeout(() => { shrinkTimeSigs(); raiseGraceNumbers(); linkifyScore(); }, 30);
   }).observe($('#at'), { childList: true, subtree: true });
   // a web address in the score (e.g. a YouTube link as the subtitle) opens in a new tab
   $('#at').addEventListener('click', e => {
@@ -325,19 +326,24 @@ function applyStaveProfile(rerender = true) {
   const drums = !!S.score?.tracks[S.trackIdx]?.staves[0]?.isPercussion;
   const want = drums || jianpuMode() !== 'off' ? alphaTab.StaveProfile.Default : staveProfileFor(staffMode());
   const flagsChanged = applyStaffFlags() | applyMultiRest(false);
+  // in 'only' the jianpu marks draw the fermata in the bowing row (jianpu.js), so alphaTab's own is hidden
+  const els = S.api.settings.notation.elements, NE = alphaTab.NotationElement.EffectFermata;
+  const fermata = jianpuMode() !== 'only', fermataChanged = (els.get(NE) ?? true) !== fermata;
+  if (fermataChanged) els.set(NE, fermata);
   const profileChanged = S.api.settings.display.staveProfile !== want;
-  if (profileChanged) { S.api.settings.display.staveProfile = want; S.api.updateSettings(); }
-  if (rerender && S.score && (profileChanged || flagsChanged)) S.api.render();
+  if (profileChanged) S.api.settings.display.staveProfile = want;
+  if (profileChanged || fermataChanged) S.api.updateSettings();
+  if (rerender && S.score && (profileChanged || flagsChanged || fermataChanged)) S.api.render();
   syncViewUi();
 }
 function setJianpuMode(m) {
   if (!S.song || S.kind !== 'tab') return;
   S.song.prefs.jianpu = m; saveSong(); applyStaveProfile();
 }
-/* Join empty bars (View, kept per song in prefs.joinRests): a run of bars where the shown part rests is drawn as one
-   bar with a count (alphaTab's multi-bar rest). Only the drawing changes: playback, bar numbers and labels don't.
-   Off while editing, so each bar can be clicked. Returns true if it changed. */
-function joinRestsOn() { return S.kind === 'tab' && !!S.song?.prefs?.joinRests; }
+/* Join empty bars (View, kept per song in prefs.joinRests; on unless the song turned it off): a run of bars where
+   the shown part rests is drawn as one bar with a count (alphaTab's multi-bar rest). Only the drawing changes:
+   playback, bar numbers and labels don't. Off while editing, so each bar can be clicked. Returns true if it changed. */
+function joinRestsOn() { return S.kind === 'tab' && !!S.song && S.song.prefs?.joinRests !== false; }
 function applyMultiRest(render = true) {
   const ss = S.score?.stylesheet; if (!ss) return false;
   const on = joinRestsOn() && !S.emode;
