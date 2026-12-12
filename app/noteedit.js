@@ -230,6 +230,47 @@ function editPitch(pick, acc = 0) {
     else if (f.pitch == null && f.string === old.s && old.s > 0) f.string = now.s;
   });
 }
+/* ---- the same note on another string (stringed parts) ---- */
+/* The note and the notes tied to it, before and after: they move to another string together. */
+function tieChain(note) {
+  let a = note; for (let i = 0; a.tieOrigin && i < 64; i++) a = a.tieOrigin;
+  const out = [a]; for (let d = a.tieDestination; d && out.length < 64; d = d.tieDestination) out.push(d);
+  return out;
+}
+const openPitch = (note, s) => { const tun = note.beat.voice.bar.staff.tuning; return tun[tun.length - s]; }; // string 1 is the lowest
+/* Every string the picked note can be played on at the same pitch (frets 0-24, a string not used by its chord), lowest string first. */
+function stringSpots(note) {
+  if (!note?.isStringed) return [];
+  const n = note.beat.voice.bar.staff.tuning.length, chain = tieChain(note), out = [];
+  for (let s = 1; s <= n; s++) {
+    const f = note.realValue - openPitch(note, s);
+    if (f < 0 || f > 24) continue;
+    if (chain.some(c => c.beat.notes.some(o => o !== c && o.string === s))) continue;
+    out.push({ s, f, name: PITCH_NAMES[openPitch(note, s) % 12] });
+  }
+  return out;
+}
+/* Play the picked note on string s (same pitch, its fret changes); its label goes with it. */
+function editString(s) {
+  const k = S.nsel; let old = null;
+  return editScore(beat => {
+    const note = selNote(beat); if (!note) { toast('Pick a note first (this is a rest).'); return false; }
+    if (!note.isStringed) { toast('This part has no strings.'); return false; }
+    if (note.string === s) return false;
+    const spot = stringSpots(note).find(x => x.s === s);
+    if (!spot) { toast('This note can’t be played on that string.'); return false; }
+    old = note.string;
+    for (const c of tieChain(note)) { c.string = s; c.fret = spot.f; }
+  }, f => { if (old != null && f.beat === k.beat && f.pitch == null && f.string === old) f.string = s; });
+}
+/* Shift+↑ / Shift+↓: the next higher / lower string that has this note. */
+function editStringStep(dir) {
+  const note = selNote(); if (!note) return;
+  if (!note.isStringed) { toast('This part has no strings.'); return; }
+  const spots = stringSpots(note), i = spots.findIndex(x => x.s === note.string), to = spots[i + dir];
+  if (!to) { toast(spots.length < 2 ? 'This note has only one place on the neck.' : dir > 0 ? 'Already on the highest string it can be on.' : 'Already on the lowest string it can be on.'); return; }
+  editString(to.s);
+}
 function editDegree(d) {
   const t = tonicAt(S.nsel.bar);
   return editPitch((beat, note) => {

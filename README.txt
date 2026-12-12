@@ -75,6 +75,7 @@ FIX NOTES IN THE SCORE
   Press E (or "Edit" in the top bar) and click a note: a palette opens right above it.
   Note: pick the new note (jianpu digits 1-7 with jianpu on, else note names in the song's key);
     ·↑ ·↓ octave up / down, ♯ ♭ a semitone; 0 makes it a rest.
+    String (tab parts): the same note on another string, e.g. E9, A4 or D0; click one.
   Length: whole, half, quarter, eighth, sixteenth; · adds a dot. The bar stays full: a longer note takes
     its time from the notes after it, a shorter one leaves a rest. ⌒ ties it to the note before (held on);
     click again to untie. Changing a tied note's pitch changes the held note too.
@@ -86,7 +87,7 @@ FIX NOTES IN THE SCORE
     one, then Shift+click the last. Pressing a mark that is on takes it off.
   ▶ Bar plays the whole bar once to hear your changes.
   Keys: 1-7, 0 (rest) change the note and go on to the next one (type 3 5 6 to fix three notes);
-    Left / Right next note, Up / Down octave, Del. Ctrl+Z / Ctrl+Y undo / redo. E to finish.
+    Left / Right next note, Up / Down octave, Shift+Up / Down same note on the next string, Del. Ctrl+Z / Ctrl+Y undo / redo. E to finish.
   Changes are saved with the song (as a Guitar Pro file); you hear each changed note, and fingering labels
   move with their notes; slurs stay. The file you opened is kept: "Go back to the original file" (right panel)
   undoes all changes.

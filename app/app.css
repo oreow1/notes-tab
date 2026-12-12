@@ -397,6 +397,8 @@ body.drawing .ov .fing{pointer-events:none}
 .edit-dock .np-len{font-size:16px;line-height:1;height:38px;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;vertical-align:middle}
 .edit-dock .np-len small{font-size:11px;color:var(--muted)}
 .edit-dock .np-len.on small{color:inherit}
+.edit-dock .np-str small{font-size:11px;margin-left:2px;color:var(--muted)}
+.edit-dock .np-str.on small{color:inherit}
 .edit-dock .np-del{color:#e05555}
 .edit-dock .np-cap{font-size:11px;color:var(--muted);margin:0 3px 0 2px}
 .edit-dock .np-gap{flex:1;min-width:8px}

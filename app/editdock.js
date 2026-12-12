@@ -176,7 +176,14 @@ function renderNotesTab(body, hint, beat, note) {
     ...SCALE_STEPS.map((_, d) => npBtn(degLabel(d), note ? `Change it to ${degLabel(d)} (${d + 1})` : `Put a ${degLabel(d)} here (${d + 1})`, () => editDegree(d), cur?.d === d && !cur.acc)),
     npBtn(jp ? '0' : 'rest', note ? 'Make it a rest (0)' : 'It is a rest', () => { if (note) editDelete(); }, !note),
     npBtn('·↑', 'An octave higher (↑)', () => editShift(12)), npBtn('·↓', 'An octave lower (↓)', () => editShift(-12)),
-    npBtn('♯', 'A semitone higher, written as a sharp', () => editShift(1, 1), cur?.acc === 1), npBtn('♭', 'A semitone lower, written as a flat', () => editShift(-1, -1)),
+    npBtn('♯', 'A semitone higher, written as a sharp', () => editShift(1, 1), cur?.acc === 1), npBtn('♭', 'A semitone lower, written as a flat', () => editShift(-1, -1)));
+  // the same note on another string: every place on the neck it can be played, lowest string first
+  const spots = stringSpots(note);
+  if (spots.length) body.append(npSep(), npCap('String'),
+    ...spots.map(p => npBtn([p.name, h('small', {}, String(p.f))], note.string === p.s
+      ? `On the ${p.name} string, fret ${p.f}` + (spots.length < 2 ? ' (the only place for this note)' : '')
+      : `Play it on the ${p.name} string, fret ${p.f} (Shift+↑ / Shift+↓)`, () => editString(p.s), note.string === p.s, 'np-str')));
+  body.append(
     npSep(), npCap('Length'),
     ...LENGTHS.map(([d, sym, frac, name]) => npBtn([sym, h('small', {}, frac)], name, () => editLength(d), beat.duration === d, 'np-len')),
     npBtn('·', 'Dotted (half as long again)', editDot, beat.dots > 0),
@@ -186,7 +193,7 @@ function renderNotesTab(body, hint, beat, note) {
     npBtn('+ After', 'Add a note after this one (the bar gets longer)', () => editAdd(true)),
     npBtn('+ Chord', 'Add a note on the same beat, a third above (then pick the note you want)', editChord),
     npBtn(note ? 'Delete' : 'Remove rest', note ? 'Turn it into a rest; the bar keeps its length (Del)' : 'Take this rest out of the bar (Del)', editDelete, false, 'np-del'));
-  hint.textContent = 'Keys: 1–7 the note, then on to the next · 0 rest · ← → move · ↑ ↓ octave · Del · Tab: next tab · Esc';
+  hint.textContent = 'Keys: 1–7 the note, then on to the next · 0 rest · ← → move · ↑ ↓ octave' + (spots.length ? ' · Shift+↑ ↓ same note, next string' : '') + ' · Del · Tab: next tab · Esc';
 }
 function renderFingerTab(body, hint, beat, note) {
   const zh = erhuStyle(), kind = fingerKind(), PS = alphaTab.model.PickStroke;
@@ -253,6 +260,10 @@ function editKey(e) {
   if (/^[1-7]$/.test(k)) { if (editDegree(+k - 1)) editNext(); return true; } // out of range: stay on it
   if (k === '0') { if (selNote()) editDelete(); editNext(); return true; }
   if (k === 'Delete' || k === 'Backspace') { editDelete(); return true; }
-  if (k === 'ArrowUp' || k === 'ArrowDown') { editShift(k === 'ArrowUp' ? 12 : -12); return true; }
+  if (k === 'ArrowUp' || k === 'ArrowDown') {
+    if (e.shiftKey) editStringStep(k === 'ArrowUp' ? 1 : -1); // same note, next higher / lower string
+    else editShift(k === 'ArrowUp' ? 12 : -12);
+    return true;
+  }
   return moveKey(e);
 }
