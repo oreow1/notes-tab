@@ -196,7 +196,7 @@ function tabPlayPause() {
   if (r && (S.api.tickPosition < r.startTick || S.api.tickPosition >= r.endTick - 10)) S.api.tickPosition = r.startTick;
   if (p.countIn) countInThenPlay(); else S.api.play();
 }
-function tabStop() { cancelCountIn(); S.api.stop(); }
+function tabStop() { cancelCountIn(); showCursor(); S.api.stop(); }
 /* With Count-in on, loops are run here instead of by alphaTab, so every repeat starts with a bar of clicks. */
 function loopRepeatWithCountIn() {
   const p = S.song?.prefs;

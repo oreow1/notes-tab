@@ -31,7 +31,7 @@ async function init() {
       playerMode: at.PlayerMode.EnabledSynthesizer,
       outputMode: at.PlayerOutputMode.WebAudioScriptProcessor,
       enableCursor: true, enableAnimatedBeatCursor: true, enableUserInteraction: true,
-      scrollMode: Prefs.get('follow', true) ? at.ScrollMode.Continuous : at.ScrollMode.Off,
+      scrollMode: at.ScrollMode.Off, // on only while playing, see applyFollow()
       scrollElement: $('#sheetScroll'), scrollOffsetY: -60, scrollSpeed: 250,
     },
   });
@@ -89,6 +89,7 @@ function wireApi() {
   });
   api.playerStateChanged.on(e => {
     S.playing = e.state === 1;
+    applyFollow();
     if (!S.playing) S.barPlay = null; // paused by hand: ▶ Bar is over
     updatePlayBtn();
     if (S.playing && S.song?.prefs.metronome) { RecMetro.report(S.api.timePosition, true); RecMetro.start(); } else if (!S.playing) RecMetro.stop();
@@ -383,14 +384,38 @@ function setCursorMode(m) {
   if (!S.song || S.kind !== 'tab') return;
   S.song.prefs.cursor = m; saveSong(); syncViewUi();
 }
+/* alphaTab's Follow scroll is on only while the song plays. While paused it would also scroll to the play cursor each
+   time the player reports its place again, as it does on the first click after the app opens (the click that lets
+   the browser start the sound): the sheet jumped back to the cursor, often bar 1, away from where you had scrolled.
+   Back to start and the seek bar bring the cursor into view themselves (showCursor). */
+function applyFollow() {
+  const mode = Prefs.get('follow', true) && S.playing ? alphaTab.ScrollMode.Continuous : alphaTab.ScrollMode.Off;
+  if (S.api.settings.player.scrollMode === mode) return;
+  S.api.settings.player.scrollMode = mode;
+  S.api.updateSettings();
+}
+/* Call just before moving the cursor (Back to start, the seek bar). Once the player has stopped and taken the new
+   place (it reports it a moment later), scroll to that bar if it isn't on screen. Only with Follow on. */
+function showCursor() {
+  if (!Prefs.get('follow', true) || S.kind !== 'tab') return;
+  const from = S.api.tickPosition, t0 = performance.now();
+  clearInterval(S.showCursorT);
+  S.showCursorT = setInterval(() => {
+    const tick = S.api.tickPosition, waited = performance.now() - t0;
+    if ((S.playing && waited < 1000) || (tick === from && waited < 300)) return; // not there yet
+    clearInterval(S.showCursorT);
+    if (S.playing) return; // playing again: Follow does it
+    const m = S.api.tickCache?.masterBars.find(m => tick >= m.start && tick < m.end);
+    if (m) scrollToBar(m.masterBar.index, { ifHidden: true });
+  }, 50);
+}
 function cycleCursorMode() {
   const m = CURSOR_MODES[(CURSOR_MODES.indexOf(cursorMode()) + 1) % 3]; setCursorMode(m);
   toast(CURSOR_NAMES[m]);
 }
 function toggleFollow() {
   const on = !Prefs.get('follow', true); Prefs.set('follow', on);
-  S.api.settings.player.scrollMode = on ? alphaTab.ScrollMode.Continuous : alphaTab.ScrollMode.Off;
-  S.api.updateSettings();
+  applyFollow();
   if (S.kind === 'pdf') toast(on ? 'The page follows the recording' : 'Follow is off: scroll freely while it plays');
   else toast(on ? 'The sheet follows the cursor' : 'Follow is off: scroll freely while it plays');
   syncViewUi();
@@ -874,12 +899,14 @@ function playSection(sec) {
   setSelection(sec.start, sec.end, { loop: true, seek: true });
   scrollToBar(sec.start);
 }
-function scrollToBar(i) {
+function scrollToBar(i, { ifHidden = false } = {}) {
   const bl = S.api.boundsLookup; if (!bl) return;
   for (const sys of bl.staffSystems) for (const mb of sys.bars) if (mb.index === i) {
     const sc = $('#sheetScroll');
     const atTop = $('#at').getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
-    sc.scrollTo({ top: atTop + mb.visualBounds.y - 70, behavior: 'smooth' });
+    const y = atTop + mb.visualBounds.y;
+    if (ifHidden && y >= sc.scrollTop && y + mb.visualBounds.h <= sc.scrollTop + sc.clientHeight) return;
+    sc.scrollTo({ top: y - 70, behavior: 'smooth' });
     return;
   }
 }
@@ -1274,7 +1301,10 @@ function wireUi() {
   $('#btnStop').onclick = () => S.kind === 'pdf' ? Pdf.stop() : tabStop();
   const seek = $('#seek');
   seek.addEventListener('input', () => { S.seeking = true; updateTime(seek.value / 1000 * S.endTime, S.endTime); });
-  seek.addEventListener('change', () => { api.timePosition = seek.value / 1000 * S.endTime; S.seeking = false; });
+  seek.addEventListener('change', () => {
+    if (!S.playing) showCursor(); // before the move, so it can tell when the cursor gets there
+    api.timePosition = seek.value / 1000 * S.endTime; S.seeking = false;
+  });
 
   // speed
   const chips = $('#speedChips');
