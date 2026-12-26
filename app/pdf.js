@@ -95,6 +95,7 @@ const Pdf = (() => {
     }
     r.prefs = prefsOf(r.prefs);
     r.opened = Date.now(); r.pages = doc.numPages;
+    if (!Solo.el) Solo.stop(); // a PDF's tempo menu can't stop the standalone metronome: only its floating window carries on
     S.kind = 'pdf'; S.song = r; S.score = null; S.sel = null; S.playing = false;
     P.doc = doc; P.sel = null; P.curLine = P.curTap = null; P.curPage = -1; P.clockPos = 0;
     Prefs.set('lastSong', r.id); saveSong();
@@ -309,7 +310,7 @@ const Pdf = (() => {
   function play() {
     const r = rec(); if (!r) return;
     const p = r.prefs;
-    Click.ensure();
+    Solo.stop(); Click.ensure();
     $('#tempoPop').hidden = true;
     P.playing = true; S.playing = true;
     let t0 = Click.ctx.currentTime + 0.06;
@@ -408,7 +409,7 @@ const Pdf = (() => {
     $('#btnMetro').classList.toggle('on', !useA || !!p.clickWithRec); $('#btnMetro').disabled = false;
     $('#btnMetro').title = 'Metronome tempo, beats per bar, and clicking along with the recording (M)';
     $('#btnSound').disabled = false;
-    $('#soundName').textContent = useA ? 'Recording' : 'Click'; $('#btnSound').classList.remove('unsynced');
+    $('#soundName').textContent = useA ? 'Recording' : 'Metronome'; $('#btnSound').classList.remove('unsynced');
     $('#btnSound').title = a ? 'Practise with metronome clicks only, or play your recording; Follow… sets up the page to follow it'
       : 'Metronome clicks only. Add a recording of the piece to play along with';
     if (!$('#recMenu').hidden) renderRecMenu();
@@ -480,7 +481,7 @@ const Pdf = (() => {
       rng,
       h('div', { class: 'tp-row' }, h('span', {}, 'Beats per bar'), beats),
       h('label', { class: 'tp-check' }, cw, 'Click along with the recording too'),
-      h('p', { class: 'small muted' }, 'With “Click” selected (bottom right) Play gives metronome clicks only. Count-in plays one bar of clicks first. The speed % applies to the clicks too.'),
+      h('p', { class: 'small muted' }, 'With “Metronome” selected in the Sound menu, Play gives metronome clicks only. Count-in plays one bar of clicks first. The speed % applies to the clicks too.'),
       metroSettings(Click));
   }
 

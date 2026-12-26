@@ -314,6 +314,7 @@ function playEditBar() {
   const api = S.api;
   cancelCountIn(); if (S.playing) api.pause();
   if (S.source === 'audio') toast('This plays your recording. Switch to Synth in the Sound menu to hear your changed notes.');
+  else if (clickOnly()) toast('Only the metronome is playing. Switch to Synth in the Sound menu to hear your changed notes.');
   api.tickPosition = b.startTick;
   S.barPlay = { start: b.startTick, end: b.endTick };
   api.play();

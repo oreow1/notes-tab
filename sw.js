@@ -15,7 +15,7 @@ const FILES = [
   './', 'index.html', 'notes-tab.html', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
   'app/app.css',
-  'app/core.js', 'app/practice.js', 'app/app.js', 'app/fingering.js', 'app/noteedit.js', 'app/steady.js',
+  'app/core.js', 'app/practice.js', 'app/metronome.js', 'app/app.js', 'app/fingering.js', 'app/noteedit.js', 'app/steady.js',
   'app/editdock.js', 'app/structure.js', 'app/jianpu.js', 'app/align.js', 'app/recordings.js', 'app/library.js',
   'app/print.js', 'app/pdf.js', 'app/settings.js', 'app/guide.js', 'app/draw.js', 'app/offline.js', 'app/boot.js',
   'lib/alphatab-src.js', 'lib/soundfont.js', 'lib/bravura.js', 'lib/petaluma-script.js', 'lib/petaluma-music.js',

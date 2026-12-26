@@ -74,13 +74,14 @@ function renderRecMenu() {
   const item = (label, small, on, fn, cls = '') => h('button', { class: (on ? 'on ' : '') + cls, onclick: () => { m.hidden = true; fn(); } }, label, small ? h('small', {}, small) : null);
   if (S.kind === 'pdf') {
     const a = Pdf.hasAudio(), useA = Pdf.usingAudio();
-    m.append(item('Click', 'metronome clicks only', !useA, () => Pdf.setSource('click')));
+    m.append(item('Metronome', 'clicks only', !useA, () => Pdf.setSource('click')));
     if (a) m.append(item('Recording', rec.audioName, useA, () => Pdf.setSource('audio')),
       item('Follow…', 'the page follows the recording', false, openSync, 'add'), Pdf.volumeRow());
     else m.append(item('+ Add recording…', null, false, () => pickRecording(false), 'add'));
     return;
   }
-  m.append(item('Synth', 'built-in instruments', S.source !== 'audio', () => { if (S.source !== 'synth') setSource('synth'); }));
+  m.append(item('Synth', 'built-in instruments', S.source !== 'audio' && !clickOnly(), () => { if (S.source !== 'synth' || clickOnly()) setSource('synth'); }),
+    item('Metronome', 'clicks only, at the tab’s tempo', clickOnly(), () => { if (!clickOnly()) setSource('click'); }));
   for (const r of rec.recordings || []) {
     const on = r.id === rec.recId && S.source === 'audio';
     m.append(item(recLabel(r.name), r.sync?.points?.length ? null : 'not synced', on, () => { if (!on) selectRecording(r.id); }));
@@ -668,6 +669,7 @@ async function openSync() {
   const a = await DB.getAudio(audioKey(rec)).catch(() => null);
   if (!a) { pickRecording(false); return; }
   if (S.playing) S.api.pause();
+  Solo.stop();
   // repeats this recording plays only once (step 2); the bar order follows them
   let skips = [...(rec.sync?.skips || [])], skipsByHand = false; // set by hand: Auto-sync keeps it
   applyRepeatSkips(skips);

@@ -349,6 +349,23 @@ body.pdf-mode .sheet-scroll{padding:14px 14px 40px;overflow-y:scroll}
 .tempo-pop input[type=range]{accent-color:var(--accent)}
 .tempo-pop .tp-check{display:flex;align-items:center;gap:6px;font-size:13px}
 .tempo-pop p{margin:0}
+/* the standalone metronome's floating window (metronome.js) */
+.metro-float{position:fixed;width:252px;z-index:35;padding:10px 14px 14px;zoom:var(--ui-zoom,1)}
+.mf-head{display:flex;align-items:center;gap:4px;cursor:move;touch-action:none;user-select:none;color:var(--muted);font-size:12px}
+.mf-head span{flex:1}
+.mf-head .btn{padding:3px 7px;min-width:28px}
+.pdf-mode .mf-dock{display:none} /* a PDF's tempo menu has no place for it */
+.mf-tempo{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:8px}
+.mf-tempo label{display:flex;flex-direction:column;align-items:center}
+.mf-bpm{width:104px;border:1px solid transparent;border-radius:8px;background:none;color:var(--ink);text-align:center;font:700 44px/1.1 var(--font);padding:0}
+.mf-bpm:hover,.mf-bpm:focus{border-color:var(--line);background:var(--item);outline:0}
+.mf-lights{display:flex;align-items:center;justify-content:center;gap:8px;margin:12px 0 14px}
+.mf-lights i{width:16px;height:16px;border-radius:50%;background:var(--btn);border:1px solid var(--line)}
+.mf-lights i.on{background:var(--ink);border-color:var(--ink)}
+.mf-lights i:first-child{width:24px;height:24px;border:2px solid var(--accent)} /* beat 1 */
+.mf-lights i.on:first-child{background:var(--accent)}
+.mf-foot{display:flex;gap:6px}
+.mf-foot select option{background:var(--bar);color:var(--ink)}
 .tempo-pop .tp-sec{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:10px}
 .tempo-pop .tp-head{font:600 11px/1 var(--font);letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 .tempo-pop .tp-head .small{text-transform:none;letter-spacing:0;font-weight:400}

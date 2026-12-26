@@ -3,6 +3,7 @@
    The app is split into plain scripts that share one global scope, loaded in this order (see notes-tab.html):
      core.js        helpers, toasts and dialogs, storage, app state
      practice.js    count-in, metronome over a recording, play / pause
+     metronome.js   the standalone metronome: in the Metronome menu and as a floating window
      app.js         start-up, opening songs, view, sound source, transport, selection, overlay, panel, mixer, UI wiring
      fingering.js   fingering labels and the room under each line
      noteedit.js    Edit mode: changing the notes of the score itself
@@ -16,7 +17,7 @@
      draw.js        drawing on the sheet, fullscreen
      boot.js        loads alphaTab and starts the app (last, so every file is ready)
    Only boot.js runs anything at load time apart from defining things, so the order only matters for
-   definitions used at load time: makeClicker (practice.js) is used by pdf.js. */
+   definitions used at load time: makeClicker (practice.js) is used by metronome.js and pdf.js. */
 'use strict';
 
 const $ = (s, el = document) => el.querySelector(s);

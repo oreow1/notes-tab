@@ -89,10 +89,11 @@ function wireApi() {
   });
   api.playerStateChanged.on(e => {
     S.playing = e.state === 1;
+    if (S.playing) Solo.stop(); // one beat at a time
     applyFollow();
     if (!S.playing) S.barPlay = null; // paused by hand: ▶ Bar is over
     updatePlayBtn();
-    if (S.playing && S.song?.prefs.metronome) { RecMetro.report(S.api.timePosition, true); RecMetro.start(); } else if (!S.playing) RecMetro.stop();
+    if (S.playing && metroOn()) { RecMetro.report(S.api.timePosition, true); RecMetro.start(); } else if (!S.playing) RecMetro.stop();
   });
   api.playerFinished.on(loopRepeatWithCountIn);
   api.playerPositionChanged.on(e => { if (S.playing) RecMetro.report(e.currentTime); S.endTime = e.endTime; S.curTick = e.currentTick; if (!S.seeking) updateTime(e.currentTime, e.endTime); updateBpm(); if (S.barPlay) barPlayCheck(e.currentTick); });
@@ -132,7 +133,7 @@ function applyPlayerPrefs() {
       api.changeTrackSolo([t], !!m.s);
       api.changeTrackVolume([t], m.v ?? 1);
     });
-    api.masterVolume = p.masterVol ?? 1;
+    api.masterVolume = clickOnly() ? 0 : p.masterVol ?? 1;
   } else {
     api.masterVolume = p.recVol ?? 1;
   }
@@ -495,7 +496,7 @@ function showHelp(tab = null) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Sound source: synth or recording                                    */
+/* Sound source: synth, metronome clicks only, or recording            */
 /* ------------------------------------------------------------------ */
 function switchPlayerMode(mode) {
   const api = S.api, at = alphaTab;
@@ -506,6 +507,11 @@ function switchPlayerMode(mode) {
 }
 async function setSource(mode, initial = false) {
   const api = S.api, rec = S.song; if (!rec) return;
+  if (mode !== 'audio' && S.source === 'synth' && rec.prefs.source !== mode && !initial) {
+    // Synth <-> Metronome: the same engine with its sound on or off, so it can change while playing
+    rec.prefs.source = mode; saveSong(); applyPlayerPrefs(); runMetro();
+    return;
+  }
   cancelCountIn(); if (S.playing) api.stop();
   setReady(false);
   if (mode === 'audio') {
@@ -531,6 +537,11 @@ async function setSource(mode, initial = false) {
   if (initial) api.renderScore(S.score, [S.trackIdx]);
   else api.loadMidiForScore();
   syncTransportUi();
+}
+/* Start or stop the clicks to match the settings, also in the middle of playing. */
+function runMetro() {
+  if (metroOn() && S.playing) { RecMetro.report(S.api.timePosition, true); RecMetro.start(); } else if (!metroOn()) RecMetro.stop();
+  if (!$('#tempoPop').hidden) renderMetroPop();
 }
 function applySyncPoints() {
   S.score.applyFlatSyncPoints(effectiveSyncPoints());
@@ -684,20 +695,21 @@ function syncTransportUi() {
     ? `Looping ${p.loopRange ? barName(p.loopRange.start, p.loopRange.end).toLowerCase() : 'the whole song'}. Select other bars and press L to loop those instead, or press L to stop.`
     : (S.sel ? `Loop ${barName(S.sel.start, S.sel.end).toLowerCase()} (L)` : 'Loop the whole song, or select bars first to loop just those (L)');
   $('#btnCountIn').classList.toggle('on', !!p?.countIn);
-  $('#btnMetro').classList.toggle('on', !!p?.metronome);
+  $('#btnMetro').classList.toggle('on', metroOn() || Solo.running);
   // the Sound button names what you hear; its menu switches, adds and lines up recordings
   const cur = activeRecording(), rec = S.source === 'audio' && cur;
   const unsynced = !!rec && !S.song?.sync?.points?.length;
-  $('#soundName').textContent = rec ? recLabel(cur.name) : 'Synth';
+  $('#soundName').textContent = rec ? recLabel(cur.name) : clickOnly() ? 'Metronome' : 'Synth';
   $('#btnSound').classList.toggle('unsynced', unsynced); // the orange dot: not lined up with the tab yet
   $('#btnSound').title = rec ? `Playing your recording “${recLabel(cur.name)}”${unsynced ? ' (not synced yet: Sync… in this menu lines it up)' : ''}. Switch to the synth, pick another recording, add one, or Sync…`
+    : clickOnly() ? 'Playing metronome clicks only. Switch to the synth or a recording to hear the music'
     : cur ? 'Playing the built-in instruments. Switch to your recording, add another, or Sync…' : 'Playing the built-in instruments. Add a recording of the song to play along with';
   if (!$('#recMenu').hidden) renderRecMenu();
   const isAudio = S.source === 'audio', none = !S.song;
-  $('#btnCountIn').disabled = none; $('#btnMetro').disabled = none;
+  $('#btnCountIn').disabled = none; $('#btnMetro').disabled = false; // (the standalone metronome works without a song)
   $('#btnLoop').disabled = none; $('#btnSpeed').disabled = none;
   $('#btnCountIn').title = `One bar of clicks before playing${isAudio ? ', at the recording’s tempo,' : ''} and before every loop repeat (C)`;
-  $('#btnMetro').title = isAudio ? 'Metronome click over the recording, on the synced beats (M)' : 'Metronome click while playing (M)';
+  $('#btnMetro').title = clickOnly() ? 'Click sound, clicks between beats and volume' : isAudio ? 'Metronome click over the recording, on the synced beats (M)' : 'Metronome click while playing (M)';
 }
 /* The tempo written in the score at the start of a bar (quarter notes per minute). */
 function tabTempoAt(bar) {
@@ -730,14 +742,16 @@ function currentBpm(speed = S.song?.prefs.speed ?? 100) {
 }
 /* Speed and Metronome show the tempo you hear (updated as the tempo changes while playing). */
 function updateBpm() {
-  if (S.kind !== 'tab' || !S.song) return;
+  if (S.kind !== 'tab') return;
+  const own = Solo.running ? Solo.state().bpm : 0; // the standalone metronome is clicking: its tempo on the button
+  if (!S.song) { S.bpmShown = null; $('#btnMetro').innerHTML = `<span class="long">Metronome${own ? ` ♩=${own}` : ''}</span><span class="short">♩</span>`; return; }
   const speed = S.song.prefs.speed ?? 100, bpm = Math.round(currentBpm(speed));
-  const key = speed + '|' + bpm;
+  const key = speed + '|' + bpm + '|' + own;
   if (S.bpmShown === key) return;
   S.bpmShown = key;
   const q = bpm ? ` ♩=${bpm}` : '';
   $('#btnSpeed').innerHTML = `<span class="long">Speed </span>${speed}%` + (bpm ? `<span class="long bpm"> ·${q}</span>` : '');
-  $('#btnMetro').innerHTML = `<span class="long">Metronome${q}</span><span class="short">♩</span>`;
+  $('#btnMetro').innerHTML = `<span class="long">Metronome${own ? ` ♩=${own}` : q}</span><span class="short">♩</span>`;
   const inp = $('#speedBpm'); if (inp && document.activeElement !== inp) inp.value = bpm || '';
 }
 /* Type a tempo in the speed popup: the speed that plays the current bar at that BPM. */
@@ -756,13 +770,12 @@ function setSpeed(v, exact = false) {
 }
 function togglePref(key) {
   if (!S.song) return;
-  const p = S.song.prefs; p[key] = !p[key];
+  const p = S.song.prefs;
+  if (key === 'metronome' && clickOnly()) { toast('Only the metronome is playing. Pick Synth or a recording in the Sound menu to hear the music.'); return; }
+  p[key] = !p[key];
   if (S.kind === 'pdf') { saveSong(); syncTransportUi(); return; }
   if (key === 'countIn') { if (!p.countIn) cancelCountIn(); applyLoop(); }
-  if (key === 'metronome') {
-    if (p.metronome && S.playing) { RecMetro.report(S.api.timePosition, true); RecMetro.start(); } else if (!p.metronome) RecMetro.stop();
-    if (!$('#tempoPop').hidden) renderMetroPop();
-  }
+  if (key === 'metronome') runMetro();
   saveSong(); syncTransportUi();
 }
 
@@ -1196,6 +1209,7 @@ function renderMixer() {
     return;
   }
   pop.append(h('h4', {}, 'Parts'), h('p', { class: 'muted small mix-hint' }, 'Click a part to show it. M mutes it, S plays it alone.'));
+  if (clickOnly()) pop.append(h('p', { class: 'muted small mix-hint' }, 'Only the metronome is playing now. Pick Synth in the Sound menu (bottom right) to hear the parts.'));
   S.score.tracks.forEach((t, i) => {
     const m = p.mixer[i] ??= { m: false, s: false, v: 1 };
     const mb = h('button', { class: 'ms m' + (m.m ? ' on' : ''), title: 'Mute' }, 'M');
@@ -1207,7 +1221,7 @@ function renderMixer() {
     pop.append(h('div', { class: 'mix-row' }, partBtn(t, i), mb, sb, vol));
   });
   const mv = h('input', { type: 'range', min: 0, max: 1.5, step: 0.05, value: p.masterVol ?? 1 });
-  mv.addEventListener('input', () => { p.masterVol = +mv.value; api.masterVolume = p.masterVol; saveSong(); });
+  mv.addEventListener('input', () => { p.masterVol = +mv.value; if (!clickOnly()) api.masterVolume = p.masterVol; saveSong(); });
   pop.append(h('div', { class: 'mix-row', style: 'grid-template-columns:1fr 90px;margin-top:6px' }, h('span', { class: 'name' }, 'Master volume'), mv));
   pop.append(h('div', { style: 'display:flex;gap:6px;margin-top:10px' },
     h('button', { class: 'btn', onclick: () => { muteOthers(false); } }, 'Mute this track'),
@@ -1350,6 +1364,8 @@ function wireUi() {
     if (e.target.matches('input[type=text],input[type=search],textarea,select')) return;
     if (e.key === '?') { showHelp(); return; }
     if (e.key === 'Shift' && S.playing && liveSyncPoints()) recordingOnsets(); // ready for Shift+click
+    if (e.key === ' ' && Solo.running && !(e.ctrlKey || e.altKey || e.metaKey)) { e.preventDefault(); Solo.stop(); return; }
+    if (e.key === ' ' && e.repeat) { e.preventDefault(); return; } // Space held down: once is enough
     if (inkKey(e)) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key) && S.song && S.emode) { e.preventDefault(); editUndo(e.key.toLowerCase() === 'y' || e.shiftKey); return; }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key) && S.song) { e.preventDefault(); undoMarks(e.key.toLowerCase() === 'y' || e.shiftKey); return; }

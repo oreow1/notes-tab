@@ -1,4 +1,4 @@
-/* notes-tab: count-in and metronome.
+/* notes-tab: count-in and metronome (along with the song; the standalone one is in metronome.js).
    Plain script (no build step); shares the page's globals with the other files, see core.js. */
 'use strict';
 
@@ -78,6 +78,10 @@ function beatTicks(t, len, accent) {
   return out;
 }
 const Clicks = makeClicker();
+/* Sound -> Metronome on a tab song: the synth runs silently (it moves the cursor and keeps the tab's tempo) and only
+   the metronome is heard. */
+const clickOnly = () => S.kind === 'tab' && S.source === 'synth' && S.song?.prefs.source === 'click';
+const metroOn = () => !!S.song?.prefs.metronome || clickOnly();
 /* The recording's own audio element (alphaTab plays the backing track through it). */
 const recAudio = () => S.source === 'audio' ? S.api?.player?.output?.audioElement || null : null;
 /* Bars in playing order (repeats unrolled) at the tab's tempo; kept until another song is opened. */
@@ -132,7 +136,7 @@ const RecMetro = {
     if (seed) { this.rep = [{ at: now, off, seed }]; return; }
     let r = this.rep.filter(x => !x.seed);
     const was = this.rep.length ? Math.max(...this.rep.map(x => x.off)) : null;
-    if (was != null && Math.abs(off - was) > 150) { r = []; this.last = null; } // jumped (seek, loop, speed change, or Play's start was out of date): count again from here
+    if (was != null && Math.abs(off - was) > 150) { r = []; this.jumped(); } // jumped (seek, loop, speed change, or Play's start was out of date): count again from here
     r.push({ at: now, off }); while (r.length && r[0].at < now - 2000) r.shift();
     this.rep = r;
   },
@@ -152,14 +156,39 @@ const RecMetro = {
     }
     return S.synthTicks.list;
   },
+  /* The part being looped, in seconds of the beat list (null: not looping, or its end isn't known: a whole recording). */
+  loopSpan() {
+    const p = S.song?.prefs; if (!p?.loop) return null;
+    const r = S.api.playbackRange, audio = S.source === 'audio'; if (!r && audio) return null;
+    const tl = timelineCached(), i0 = r ? tl.findIndex(b => b.endTick > r.startTick) : 0;
+    let i1 = tl.length - 1; if (r) while (i1 > i0 && tl[i1].startTick >= r.endTick - 10) i1--;
+    if (i0 < 0 || i1 < i0) return null;
+    const bars = audio ? recordingBeats().bars : null;
+    return { a: bars ? bars[i0].a0 : tl[i0].startMs / 1000, b: bars ? bars[i1].a1 : tl[i1].endMs / 1000, countIn: !!p.countIn };
+  },
+  /* The music jumped. Back to the start of a loop whose first clicks are scheduled already: carry on after them, so
+     beat 1 isn't clicked twice. Anywhere else: count again from the new place. */
+  jumped() {
+    const L = this.loopSpan();
+    this.last = L && !L.countIn && this.last != null && this.last >= L.b - 0.01 && this.last < L.b + 1 ? L.a + this.last - L.b : null;
+  },
   run() {
     const ck = this.clock(); if (!ck || !Clicks.ctx) return;
     const sub = Metro.get().sub; if (sub !== this.sub) { this.sub = sub; S.beatMap = null; }
     const { now, rate } = ck, bs = this.ticks();
+    if (this.last != null && now < this.last - 0.3) this.jumped();
     if (this.last == null || now < this.last - 0.3 || now > this.last + 1) this.last = now - 0.03; // started or jumped
     const ahead = now + 0.12 * rate;
-    let lo = 0, hi = bs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (bs[m].t <= this.last) lo = m + 1; else hi = m; }
-    for (let i = lo; i < bs.length && bs[i].t <= ahead; i++) Clicks.tick(Clicks.ctx.currentTime + Math.max(0, bs[i].t - now) / rate, bs[i].kind);
+    // the clicks after `from`, up to `to`; shift: how much later they come than in the beat list
+    const play = (from, to, shift = 0) => {
+      let lo = 0, hi = bs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (bs[m].t <= from) lo = m + 1; else hi = m; }
+      for (let i = lo; i < bs.length && bs[i].t <= to; i++) Clicks.tick(Clicks.ctx.currentTime + Math.max(0, bs[i].t + shift - now) / rate, bs[i].kind);
+    };
+    const L = this.loopSpan(), end = L ? L.b - 0.01 : Infinity; // (a click on the loop's end belongs to its start)
+    if (L && ahead > end && now < L.b + 1) {
+      if (this.last < end) play(this.last, end);
+      if (!L.countIn) play(L.a - 0.01 + Math.max(0, this.last - end), L.a + ahead - L.b, L.b - L.a); // on into the next time round; with Count-in on, its clicks come next
+    } else play(this.last, ahead);
     this.last = Math.max(this.last, ahead);
   },
   stop() { clearInterval(this.timer); this.timer = 0; this.rep.length = 0; },
@@ -192,8 +221,10 @@ function tabPlayPause() {
   if (!S.ready || !S.song) return;
   if (S.counting) { cancelCountIn(); return; }
   if (S.playing) { S.api.pause(); return; }
+  Solo.stop();
   const p = S.song.prefs, r = p.loop ? S.api.playbackRange : null;
   if (r && (S.api.tickPosition < r.startTick || S.api.tickPosition >= r.endTick - 10)) S.api.tickPosition = r.startTick;
+  if (metroOn()) Clicks.ensure(); // before the music starts: the first time this takes a moment, long enough to miss beat 1
   if (p.countIn) countInThenPlay(); else S.api.play();
 }
 function tabStop() { cancelCountIn(); showCursor(); S.api.stop(); }
@@ -211,10 +242,12 @@ function loopRepeatWithCountIn() {
 /* The metronome menu                                                  */
 /* ------------------------------------------------------------------ */
 /* The settings every song shares: sound, louder beat 1, clicks between the beats, and the two volumes. In the
-   tab metronome menu and in the PDF ♩ menu. clicker: the one to play a sample with when the sound is changed. */
-function metroSettings(clicker = Clicks) {
+   tab metronome menu and in the PDF ♩ menu. clicker: the one to play a sample with when the sound is changed (not
+   while clicks are running: those show the change themselves). own: for the standalone metronome (no count-in). */
+function metroSettings(clicker = Clicks, own = false) {
   const m = Metro.get();
-  const sample = () => { const c = clicker.ensure(), t = c.currentTime + 0.03, iv = 0.32; for (let k = 0; k < 2; k++) for (const x of beatTicks(t + k * iv, iv, k === 0)) clicker.tick(x.t, x.kind); };
+  const clicking = () => Solo.running || S.counting || (S.playing && (S.kind === 'pdf' ? S.song.prefs.source !== 'audio' || S.song.prefs.clickWithRec : metroOn()));
+  const sample = () => { if (clicking()) return; const c = clicker.ensure(), t = c.currentTime + 0.03, iv = 0.32; for (let k = 0; k < 2; k++) for (const x of beatTicks(t + k * iv, iv, k === 0)) clicker.tick(x.t, x.kind); };
   const seg = (items, cur, fn) => h('div', { class: 'seg wrap' }, ...items.map(([v, label]) => h('button', { class: v === cur ? 'on' : '', onclick: e => { e.currentTarget.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); fn(v); } }, label)));
   const slider = (key, label, title) => {
     const out = h('b', { class: 'tp-pct' }, Math.round(m[key] * 100) + '%');
@@ -230,8 +263,8 @@ function metroSettings(clicker = Clicks) {
     seg(METRO_SOUNDS, m.sound, v => { Metro.set('sound', v); sample(); }),
     h('label', { class: 'tp-check' }, acc, 'Louder first beat of each bar'),
     h('div', { class: 'tp-row' }, h('span', {}, 'Between beats'), seg([[1, 'Off'], [2, '8ths'], [3, 'Triplets']], m.sub, v => { Metro.set('sub', v); sample(); })),
-    slider('vol', 'Metronome', 'How loud the metronome is while playing'),
-    slider('countVol', 'Count-in', 'How loud the bar of clicks before playing is'));
+    slider('vol', own ? 'Volume' : 'Metronome', 'How loud the metronome is'),
+    own ? '' : slider('countVol', 'Count-in', 'How loud the bar of clicks before playing is'));
 }
 /* Tab songs: the metronome menu (the button; M still just turns it on and off). The tempo follows the music: Speed
    changes it. */
@@ -239,15 +272,20 @@ function metroPop(e) {
   e?.stopPropagation();
   const pop = $('#tempoPop');
   if (!pop.hidden) { pop.hidden = true; return; }
+  if (Solo.running) Solo.tab = 'own';
   renderMetroPop(); pop.hidden = false;
 }
 function renderMetroPop() {
-  const pop = $('#tempoPop'), p = S.song?.prefs; if (!p) return;
-  const on = h('button', { class: 'btn toggle' + (p.metronome ? ' on' : ''), title: 'Metronome on or off (M)', onclick: () => togglePref('metronome') }, p.metronome ? 'On' : 'Off');
+  const pop = $('#tempoPop'), p = S.song?.prefs, own = !p || Solo.tab === 'own';
+  const tab = (v, label) => h('button', { class: (v === 'own') === own ? 'on' : '', style: 'flex:1', disabled: v === 'song' && !p, title: v === 'song' && !p ? 'Open a song first' : null, onclick: () => { Solo.tab = v; renderMetroPop(); } }, label);
+  const tabs = h('div', { class: 'seg' }, tab('song', 'With the song'), tab('own', 'On its own'));
+  if (own) { pop.replaceChildren(tabs, ...Solo.menuRows(), metroSettings(Solo, true)); Solo.sync(); return; }
+  const only = clickOnly();
+  const on = only ? h('span', { class: 'small muted' }, 'Clicks only')
+    : h('button', { class: 'btn toggle' + (p.metronome ? ' on' : ''), title: 'Metronome on or off (M)', onclick: () => togglePref('metronome') }, p.metronome ? 'On' : 'Off');
   const bpm = Math.round(currentBpm());
-  pop.innerHTML = '';
-  pop.append(
+  pop.replaceChildren(tabs,
     h('div', { class: 'tp-row' }, h('span', {}, h('b', {}, 'Metronome'), bpm ? h('span', { class: 'muted' }, `  ♩=${bpm}`) : null), on),
-    h('p', { class: 'small muted' }, S.source === 'audio' ? 'Clicks on the synced beats of your recording. Its tempo follows the recording; Speed slows both.' : 'Clicks along with the music, at its tempo: Speed changes both.'),
+    h('p', { class: 'small muted' }, only ? 'Only the metronome plays, at the tab’s tempo: Speed changes it. To hear the music again, pick Synth or a recording in the Sound menu.' : S.source === 'audio' ? 'Clicks on the synced beats of your recording. Its tempo follows the recording; Speed slows both.' : 'Clicks along with the music, at its tempo: Speed changes both.'),
     metroSettings());
 }

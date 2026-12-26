@@ -23,6 +23,11 @@ PRACTICE
                  The Metronome button opens its menu: click sound (Beep, Woodblock, Click, Cowbell,
                   Hi-hat), a louder first beat, clicks between beats (8ths or triplets), and the
                   metronome and count-in volumes. The same for every song.
+                 Sound -> "Metronome": only the clicks sound while the cursor moves through the tab, at
+                  the tab's tempo (Speed, Loop and Count-in still work).
+                 Metronome menu -> "On its own": a plain metronome with its own tempo and beats per bar,
+                  with or without a song open. "Float" puts it in a small window with beat lights that
+                  stays over the sheet. Space stops it; so does playing the song.
   N ............ note on selected bar  Esc ...... clear selection
   G ............ fingering labels (see below)
   E ............ edit notes in the score (see FIX NOTES IN THE SCORE)
@@ -158,7 +163,7 @@ PDF SCORES (e.g. erhu jianpu)
     dashed line box to skip it, drag across a missed line to add it. Once it's set up, the current line
     is highlighted, the page scrolls by itself, and clicking a line jumps there. Select lines and
     press Loop to loop just those.
-  Sound -> "Click" (instead of Recording) practises with metronome clicks only. The tempo button (e.g. ♩=72)
+  Sound -> "Metronome" (instead of Recording) practises with metronome clicks only. The tempo button (e.g. ♩=72)
     sets tempo, beats per bar and tap tempo, and the click sound and volumes; Count-in gives one bar of
     clicks first. The recording's volume is at the bottom of the Sound menu.
   Arrow keys go back/forward 5 seconds. Click the title at the top to rename the score.
